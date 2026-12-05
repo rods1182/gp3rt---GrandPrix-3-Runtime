@@ -1,4 +1,4 @@
-# Windows user guide — GP3RT 1.2.1
+# Windows user guide — GP3RT 1.2.2
 
 ## Requirements and installation
 
@@ -22,16 +22,20 @@ On GP3 1.13, copy the optional GP3Replay.dll next to ddraw.dll: the replay then 
 
 GP3 2000-style replay keys on GP3 1.13 (replay_keys=1, legend with replay_legend=1): F1/F2 previous/next lap, F3 or P play/pause, F4 slow motion, F5/F8 rewind/fast forward while held, F6/F7 one frame back/forward, F9 show/hide the legend, Shift+F1 start of the race, Shift+F2 where the race stopped. After loading a saved race the replay still reaches the start: it uses the snapshots GP3Replay.dll keeps in the save. In the race, P pauses and R opens the replay already playing from the start of the lap; the replay ends where you paused, and P resumes the race. replay_fx_fix=1 keeps rain spray and smoke after rewinding. On GP3 2000, replay_2h=1 lets "Length of replay" go up to 2 hours.
 
+## 1440p and 4K (1.2.2)
+
+Resolutions over 1200 lines (2560x1440, 3840x2160) work with tall_res_fix=1 (on by default): GP3's per-screen-line tables are swapped for bigger ones in memory. The internal resolution lowers itself until the card accepts it (2x at 4K, 3x at 1440p). Below 1200 lines nothing changes.
+
 ## Configuration
 
-The optional HTML configurator opens the game folder and reads gp3rt.ini and the last gp3rt.log by itself. Chrome and Edge save straight into the folder; other browsers download the INI for you to copy. Restart the game after edits.
+Put GP3RT-Configurador.exe in the game folder and double-click it: the configurator opens in the browser with that folder's gp3rt.ini and last gp3rt.log loaded, and Save writes straight there. It serves only this computer (127.0.0.1) and closes about 30 seconds after the tab is closed. Being unsigned, Windows may warn the first time. The HTML configurator does the same after you pick the game folder (Chrome and Edge save in place; other browsers download the INI for you to copy). Restart the game after edits. With gp3replay=0 the replay keys and legend are off and the replay is GP3's own.
 
 Common options: renderer=opengl (or software fallback), mode=fullscreen/window, internal_scale=auto or 1–4, gpu=auto/dedicated/integrated/system, aspect=keep/stretch, spray_opacity=60, vsync=1. See the commented INI and Portuguese configuration reference for all distributed values.
 
 ## Diagnostics and removal
 
-Print Screen saves PNG screenshots. Ctrl+F11 captures a diagnostic frame under screens/frame_NNNNN. Copy gp3rt.log before restarting because it is overwritten. Include OS/GPU/driver, game build, GPxPatch settings, track/mods and reproduction steps in an Issue. Review logs and frame dumps for personal information and mod content before sharing.
+Print Screen saves PNG screenshots. Ctrl+F11 captures a diagnostic frame under screens/frame_NNNNN. For glitches that come and go, asphalt_probe=1 (Advanced tab, Diagnostics) records them by itself into gp3rt_coleta while you play; turn it on only when asked. Copy gp3rt.log before restarting because it is overwritten. Include OS/GPU/driver, game build, GPxPatch settings, track/mods and reproduction steps in an Issue. Review logs and frame dumps for personal information and mod content before sharing.
 
 Close the game and remove the GP3RT DLL and INI to uninstall; restore your previous wrapper if needed. Logs/screenshots can be removed separately. A Windows GPU preference written by the runtime may remain and can be changed in system graphics settings.
 
-Runtime hooks/patches modify process memory, while the game executable file on disk is preserved. Performance depends on hardware/tracks/mods. The unfinished Linux project is separate; this repository covers Windows only. A reproducible build verification is not supplied. directplay=1 permits the legacy network path but does not establish working internet multiplayer. Antivirus detections have not been investigated by this documentation review; a detection is not automatically a false positive.
+Runtime hooks/patches modify process memory, while the game executable file on disk is preserved. Performance depends on hardware/tracks/mods. The Linux edition lives in this repository too; see linux/README.txt. A reproducible build verification is not supplied. directplay=1 permits the legacy network path but does not establish working internet multiplayer. Antivirus detections have not been investigated by this documentation review; a detection is not automatically a false positive.

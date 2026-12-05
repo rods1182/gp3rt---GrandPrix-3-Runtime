@@ -1659,6 +1659,7 @@ static void tab_gp3rt(void) {
     group_begin("Widescreen", NULL);
     W_num(R, "video", "wide_width", -1, "Largura", "-1 = do monitor; 0 = desligado. Escolha 1280x1024 no menu do jogo.", -1, 7680, 1, NULL, 0);
     W_num(R, "video", "wide_height", -1, "Altura", NULL, -1, 4320, 1, NULL, 0);
+    W_check(R, "video", "tall_res_fix", 1, "Resoluções altas (1440p, 4K)", "Mais de 1200 linhas: aumenta a tabela de linhas do jogo. Desligado: baixa para 1080.");
     W_check(R, "video", "hor_plus", 1, "Campo de visão Hor+", "Mais imagem dos lados, sem esticar.");
     W_num(R, "video", "fov_percent", 100, "Ajuste do campo de visão", NULL, 50, 200, 1, "%", 0);
     group_end();
@@ -1669,7 +1670,7 @@ static void tab_gp3rt(void) {
     W_check(R, "game", "sound3d", 1, "Som 3D (DirectSound3D)", "Usado pelo GP3 2000 e pelo GPxSound.");
     group_end();
     group_begin("Replay", NULL);
-    W_check(R, "game", "replay_keys", 1, "Teclas do replay do GP3 2000 (GP3 1.13)", "F1 a F9 no replay: voltas, pausa, câmera lenta, voltar e avançar. Shift+F1: largada; Shift+F2: fim.");
+    W_check(R, "game", "replay_keys", 1, "Teclas do replay do GP3 2000 (GP3 1.13)", "F1 a F9 no replay (só com o replay da corrida inteira ligado). Shift+F1: largada; Shift+F2: fim.");
     W_check(R, "game", "replay_legend", 1, "Legenda das teclas no replay", "Mostra F1 a F9 embaixo da tela.");
     W_check(R, "game", "replay_fx_fix", 1, "Spray e fumaça no replay (GP3 1.13)", "Não somem mais depois de voltar o replay.");
     W_check(R, "game", "gp3replay", 1, "Replay da corrida inteira (GP3 1.13)", "Carrega o GP3Replay.dll quando ele está na pasta do jogo.");

@@ -186,6 +186,7 @@ static void ctx_setup(int emulate) {
 }
 
 static volatile int g_shot_pending;
+void plat_request_shot(void) { g_shot_pending = 1; }
 static void shot_save(const uint32_t *xrgb, int w, int h, int pitch);
 static LRESULT WINAPI sub_proc2(HWND h, UINT m, WPARAM w, LPARAM l);
 static volatile int g_in_proc; static volatile DWORD g_proc_enter_tick; static volatile UINT g_proc_msg;

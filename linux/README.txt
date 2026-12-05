@@ -1,4 +1,4 @@
-GP3RT 1.2.1 for Linux
+GP3RT 1.2.2 for Linux
 Grand Prix 3 and Grand Prix 3 2000 running natively on Linux - no Wine, no Proton, no Steam
 ==========================================================================================
 
@@ -151,7 +151,8 @@ Main options:
            smooth textures, V-Sync, quick profiles.
   Widescreen: in the game's graphics menu pick 1280x1024; it becomes your
            desktop resolution (or one you choose), with Hor+ field of view
-           (more picture at the sides, no stretching).
+           (more picture at the sides, no stretching). 1440p and 4K work:
+           GP3RT enlarges the game's screen-line table (tall_res_fix=1).
   Screen:  fullscreen or window (Alt+Enter in game), window size, which
            graphics card on laptops with two.
   Rain:    water spray and smoke opacity (100% = original; lower avoids
@@ -219,6 +220,11 @@ track, camera).
   executable without SafeDisc.
 - The GPxPatch screen says GPxPatch is not installed: GPxPSup.dll or
   gpxpdata is missing from the game folder (section 2).
+- A graphics glitch that comes and goes (e.g. the track in the rain): turn
+  on the graphics glitch collector (Configurator, Advanced tab,
+  Diagnostics; or asphalt_probe=1 in the [debug] section of gp3rt.ini),
+  only when asked. It records by itself, while you play, into the
+  gp3rt_coleta folder. Zip and send that folder; then turn it off.
 
 
 10. CREDITS
@@ -226,6 +232,11 @@ track, camera).
 GP3RT for Linux: Rodrigo Motta, with Claude (Anthropic).
 
 Special thanks to:
+- FlaGamer, of the YouTube channel "Flagamer - Automobilismo & Jogos de
+  Corrida" (https://www.youtube.com/@FlaGamer29): he took GP3RT to 4K.
+  He tested build after build on his 4K TV, recorded video, sent logs,
+  screenshots and diagnostics, and ran the collector that found the cause
+  of the broken track surface in the rain. Thanks, friend!
 - Stephan Séguin ("Seguin" on GrandPrixGames.org): the first user and the
   first feedback; he spread the word on GrandPrixGames.org, GP2Forum and
   the Grand Prix Games group on Facebook; and the report of the replay

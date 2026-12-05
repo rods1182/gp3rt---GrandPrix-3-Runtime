@@ -143,6 +143,171 @@ static int text_range(uint8_t **lo, uint8_t **hi) {
     return -1;
 }
 uint32_t gp3_edge_overflows(void) { return g_edge_over; }
+/* Resolutions over 1200 lines (2560x1440, 3840x2160): the 3D engine keeps one 0x70-byte entry per
+   screen line in a static table sized for about 1200 lines (GP3 1.13 0x7e574c..0x8064c4). A taller
+   mode writes past its end, over the engine's variables, and the game closes as the race starts.
+   The table is moved to a bigger one of ours: it is found by the routine that fills it (the same
+   code in both builds), and every use of its address in the code (27 in both builds, all
+   "add/sub reg, table" or "mov reg, table") is changed. Any other use of the address = not done. */
+#define LINE_ENTRY 0x70
+#define LINE_CAP 4400                                   /* 8K height (4320) and some room */
+static uint8_t g_line_tab[LINE_CAP * LINE_ENTRY];
+static int g_line_fixed;
+/* Three more per-line arrays of the 3D engine, each with room for about 1200 lines, sit just
+   before the clipping tables (GP3 1.13: bytes at 0x809ad8 and 0x809f8c, words at 0x80a544;
+   GP3 2000: 0xb858d8, 0xb85d8c, 0xb86344). Above 1200 lines they overwrote the clipping
+   pointers and the game closed at the start of the race (gp3.exe+0x4842b, FlaGamer, 2160 lines).
+   They are found by the code that uses all three and moved too. */
+static uint8_t g_line_a[LINE_CAP + 8], g_line_b[LINE_CAP + 8];
+static uint16_t g_line_c[LINE_CAP + 8];
+static int line_arrays(uint8_t *lo, uint8_t *hi, uint8_t **site, uint32_t *val, int max) {
+    uint8_t *f = NULL;
+    for (uint8_t *p = lo; p + 0x5c <= hi && !f; p++)
+        if (p[0] == 0xf6 && p[1] == 0x05 && p[6] == 0xff && p[7] == 0x74 && p[8] == 0x51 && p[9] == 0xf6 && p[10] == 0x05 && p[15] == 0xff
+            && p[16] == 0x74 && p[17] == 0x40 && p[18] == 0x80 && p[19] == 0xba && p[24] == 0xff && p[0x28] == 0x80 && p[0x29] == 0xba
+            && p[0x52] == 0x66 && p[0x53] == 0x01 && p[0x54] == 0x0c && p[0x55] == 0x55)
+            f = p;
+    if (!f) return -1;
+    uint32_t A = *(uint32_t *)(f + 0x2a), B = *(uint32_t *)(f + 0x14), C = *(uint32_t *)(f + 0x56);
+    if (B <= A || C <= B || C - A > 0x1000) return -1;
+    const uint32_t from[4] = { A, A - 1, B, C };
+    const uint32_t to[4] = { (uint32_t)(uintptr_t)g_line_a, (uint32_t)(uintptr_t)g_line_a - 1, (uint32_t)(uintptr_t)g_line_b, (uint32_t)(uintptr_t)g_line_c };
+    const int want[4] = { 10, 7, 4, 3 };
+    int n = 0;
+    for (int k = 0; k < 4; k++) {
+        int c = 0;
+        for (uint8_t *p = lo + 3; p + 4 <= hi; p++)
+            if (*(uint32_t *)p == from[k]) { if (n < max) { site[n] = p; val[n] = to[k]; } n++; c++; }
+        if (c != want[k]) return -2 - k;
+    }
+    return n;
+}
+/* And the polygon edge lists: left and right x of each screen line, two word arrays that grow
+   down from an end address by 2*(lines+1) bytes (GP3 1.13: ends 0x97d0c4 and 0x97da2a, 2406
+   bytes apart; GP3 2000: 0x643098 and 0x6439fe). Above 1202 lines the right list runs into the
+   left one, and the left one into the track data below it. Both are found by the routine that
+   hands them out ("inc esi; neg esi; mov ebx,esi; lea esi,[esi*2+L]; lea ebx,[ebx*2+R]") and every
+   use of the two end addresses (30 and 31 in both builds: lea, add reg and one mov edi) is
+   changed to the end of a 4400-line list of ours.
+   The word at each end address is not part of the list but its end mark: 0x8000 in the game's
+   data. When a polygon touches a screen side, the game uses these two lists as that side's edge
+   (left: x = 0, right: x = width), starting at the line the edge must end on so that the walk meets
+   the end mark there and goes on with the polygon's next real edge. Our lists must carry the same
+   mark, or the walk never stops and the side stays the screen edge down to the polygon's bottom:
+   on a wet track the game then copies its reflection rows far outside the road and the raw mirrored
+   scenery shows through (1440p/4K, corners where the road crosses the screen side). */
+#define SPAN_N (LINE_CAP + 16)
+static uint16_t g_span_l[SPAN_N], g_span_r[SPAN_N];
+static uint32_t g_span_old[2];   /* the game's own end addresses */
+static int span_lists(uint8_t *lo, uint8_t *hi, uint8_t **site, uint32_t *val, int max) {
+    static const uint8_t pat[] = { 0x46, 0xf7, 0xde, 0x8b, 0xde, 0x8d, 0x34, 0x75 };
+    uint8_t *f = NULL;
+    for (uint8_t *p = lo; p + 19 <= hi && !f; p++)
+        if (!memcmp(p, pat, sizeof pat) && p[12] == 0x8d && p[13] == 0x1c && p[14] == 0x5d) f = p;
+    if (!f) return -1;
+    uint32_t L = *(uint32_t *)(f + 8), R = *(uint32_t *)(f + 15);
+    if (R <= L || R - L != 2406) return -1;
+    g_span_old[0] = L; g_span_old[1] = R;
+    /* the ends sit 8 words below the top of our lists: room for a write at the end address */
+    const uint32_t from[2] = { L, R };
+    const uint32_t to[2] = { (uint32_t)(uintptr_t)&g_span_l[SPAN_N - 8], (uint32_t)(uintptr_t)&g_span_r[SPAN_N - 8] };
+    const int want[2] = { 30, 31 };
+    int n = 0;
+    for (int k = 0; k < 2; k++) {
+        int c = 0;
+        for (uint8_t *p = lo + 3; p + 4 <= hi; p++) {
+            if (*(uint32_t *)p != from[k]) continue;
+            uint8_t a = p[-2], b = p[-1];
+            int ok = (a == 0x34 && b == 0x75) || (a == 0x1c && b == 0x5d)          /* lea esi/ebx,[reg*2+X] */
+                  || (a == 0x81 && (b == 0xc6 || b == 0xc3)) || b == 0xbf;          /* add esi/ebx,X; mov edi,X */
+            if (!ok) return -10 - k;
+            if (n < max) { site[n] = p; val[n] = to[k]; }
+            n++; c++;
+        }
+        if (c != want[k]) return -2 - k;
+    }
+    return n;
+}
+
+/* asphalt probe: a snapshot of the game's memory (its whole image) and of the tables moved here,
+ * so the state behind a glitch can be studied offline. Format: "GP3RTMEM", count, then for each
+ * block: name[16], address, size, bytes. */
+int gp3_probe_snapshot(const char *path) {
+    FILE *f = fopen(path, "wb"); if (!f) return -1;
+    const uint8_t *b = (const uint8_t *)(uintptr_t)0x400000;
+    uint32_t lf = *(const uint32_t *)(b + 0x3c), size = *(const uint32_t *)(b + lf + 0x50);
+    struct { const char *n; const void *p; uint32_t sz; } blk[] = {
+        { "gp3image", b, size }, { "line_tab", g_line_tab, sizeof g_line_tab }, { "line_a", g_line_a, sizeof g_line_a },
+        { "line_b", g_line_b, sizeof g_line_b }, { "line_c", g_line_c, sizeof g_line_c }, { "span_l", g_span_l, sizeof g_span_l },
+        { "span_r", g_span_r, sizeof g_span_r }, { "edge_tab", g_edge_tab, sizeof g_edge_tab }, { "edge_pool", g_edge_pool, sizeof g_edge_pool } };
+    uint32_t n = sizeof blk / sizeof blk[0];
+    fwrite("GP3RTMEM", 8, 1, f); fwrite(&n, 4, 1, f);
+    for (uint32_t i = 0; i < n; i++) {
+        char nm[16] = { 0 }; strncpy(nm, blk[i].n, 15);
+        uint32_t a = (uint32_t)(uintptr_t)blk[i].p;
+        fwrite(nm, 16, 1, f); fwrite(&a, 4, 1, f); fwrite(&blk[i].sz, 4, 1, f); fwrite(blk[i].p, 1, blk[i].sz, f);
+    }
+    long at = ftell(f); fclose(f);
+    return at > (long)size ? 0 : -1;
+}
+/* a line about the game for the probe's log: mode, the reflections setting (GP3 1.13 only) */
+int gp3_probe_game_info(char *out, int n) {
+    const uint8_t *k = (const uint8_t *)(uintptr_t)0x445214;
+    static const uint8_t want[] = { 0x83, 0x3d, 0xa8, 0x17, 0xc9, 0x00, 0x01 };
+    if (!memcmp(k, want, sizeof want)) {
+        int w = *(const int *)(uintptr_t)0x568098, h = *(const int *)(uintptr_t)0x56809c;
+        return snprintf(out, n, "jogo: GP3 1.13, modo %dx%d, reflections (cards.txt) = %d, tabelas para telas altas: %s",
+                        w, h, *(const int *)(uintptr_t)0xc917a8, g_line_fixed ? "sim" : "nao");
+    }
+    return snprintf(out, n, "jogo: nao e o GP3 1.13 (GP3 2000?), tabelas para telas altas: %s", g_line_fixed ? "sim" : "nao");
+}
+int gp3_fix_line_table(int lines) {
+    if (g_line_fixed) return 1;
+    uint8_t *lo, *hi;
+    if (lines > LINE_CAP - 8) { LOG("tall resolutions: %d lines is more than %d, not supported", lines, LINE_CAP - 8); return 0; }
+    if (!gp3_addrs() || text_range(&lo, &hi)) { LOG("tall resolutions: unknown Gp3.exe build, not changed"); return 0; }
+    /* mov ecx,[height]; mov edi,TABLE; mov eax,0; mov edx,[width] */
+    uint32_t T = 0;
+    for (uint8_t *p = lo; p + 22 <= hi && !T; p++)
+        if (p[0] == 0x8b && p[1] == 0x0d && p[6] == 0xbf && p[11] == 0xb8 && !*(uint32_t *)(p + 12) && p[16] == 0x8b && p[17] == 0x15
+            && *(uint32_t *)(p + 18) + 4 == *(uint32_t *)(p + 2))
+            T = *(uint32_t *)(p + 7);
+    if (!T) { LOG("tall resolutions: line table not found, not changed"); return 0; }
+    enum { MAXS = 64 };
+    uint8_t *site[MAXS]; int n = 0, other = 0;
+    for (uint8_t *p = lo + 2; p + 4 <= hi; p++) {
+        if (*(uint32_t *)p != T) continue;
+        uint8_t a = p[-2], b = p[-1];
+        if (b == 0x05 || (b >= 0xb8 && b <= 0xbf) || (a == 0x81 && ((b & 0xf8) == 0xc0 || (b & 0xf8) == 0xe8))) { if (n < MAXS) site[n] = p; n++; }
+        else other++;
+    }
+    if (n != 27 || other) { LOG("tall resolutions: unexpected code (%d uses of the line table, %d others), not changed", n, other); return 0; }
+    static uint8_t *asite[32]; static uint32_t aval[32];
+    int na = line_arrays(lo, hi, asite, aval, 32);
+    if (na != 24) { LOG("tall resolutions: the other per-line arrays were not found (%d), not changed", na); return 0; }
+    static uint8_t *ssite[72]; static uint32_t sval[72];
+    int ns = span_lists(lo, hi, ssite, sval, 72);
+    if (ns != 61) { LOG("tall resolutions: the polygon edge lists were not found (%d), not changed", ns); return 0; }
+    uint32_t nT = (uint32_t)(uintptr_t)g_line_tab;
+    for (int i = 0; i < n; i++) plat_patch_code(site[i], &nT, 4);
+    for (int i = 0; i < na; i++) plat_patch_code(asite[i], &aval[i], 4);
+    /* the end marks, copied from the game's data before any code can use the new lists */
+    g_span_l[SPAN_N - 8] = *(const uint16_t *)(uintptr_t)g_span_old[0];
+    g_span_r[SPAN_N - 8] = *(const uint16_t *)(uintptr_t)g_span_old[1];
+    for (int i = 0; i < ns; i++) plat_patch_code(ssite[i], &sval[i], 4);
+    g_line_fixed = 1;
+    LOG("tall resolutions: line table 0x%x, 3 per-line arrays and the 2 polygon edge lists moved to %d-line ones (%d + %d + %d uses changed, end marks %04x/%04x); %d lines are fine", T, LINE_CAP, n, na, ns, g_span_l[SPAN_N - 8], g_span_r[SPAN_N - 8], lines);
+    return 1;
+}
+/* the game's tallest mode is the widened 1280x1024 entry: above 1200 lines it needs the table fix,
+   else it is lowered to 1080 lines (same shape) instead of the game closing */
+void gp3_wide_mode_lines(int *w, int *h, int fix) {
+    if (*h <= 1200) return;
+    if (fix && gp3_fix_line_table(*h)) return;
+    int ow = *w, oh = *h;
+    *w = (int)((long long)ow * 1080 / oh) & ~1; *h = 1080;
+    LOG("widescreen: %dx%d has more than 1200 lines (%s): using %dx%d", ow, oh, fix ? "the line table could not be moved" : "tall_res_fix=0", *w, *h);
+}
 void gp3_raise_edge_limit(void) {
     uint8_t *lo, *hi;
     if (!gp3_addrs() || text_range(&lo, &hi)) { LOG("3D edge limit: unknown Gp3.exe build, not changed"); return; }
@@ -281,13 +446,22 @@ void gp3_fix_replay_effects(void) {
 /* GP3 2000: the replay length option goes up to 2 hours (GP3 2000 stops at 90 minutes).
    The menu's maximum (0x7ea118) is 5400 s on any PC with more than 128 MB; the replay keeps
    one snapshot every 3 s in a buffer the game sizes from the chosen length, so 7200 s only
-   means a bigger buffer (about 120 MB instead of 90 MB). */
+   means a bigger buffer (about 120 MB instead of 90 MB).
+   Saving a race (by hand or GPxPatch's lap autosave) copies the replay's 3 s index
+   (588 bytes per entry, 7ea10c..7ea110) into the "menu prsrv vars" buffer, whose size
+   (0x4796f5) reserves a fixed 0x102660 = 1800*588 bytes for it: exactly 90 minutes.
+   With 2 hours the copy ran 352,800 bytes past the end and the game crashed on save
+   (Stephan's log, 1.2.0: gp3_2000.exe+0x79963). So that reserve grows to 2400*588. */
 void gp3_replay_2h(void) {
     const gp3_addrs_t *A = gp3_addrs();
     if (!A || A->fov_site != 0x490944) return;                  /* GP3 2000 only */
     static const uint8_t want[] = { 0x66, 0xc7, 0x05, 0x18, 0xa1, 0x7e, 0x00, 0x18, 0x15 };
+    static const uint8_t want_save[] = { 0x05, 0x60, 0x26, 0x10, 0x00 };   /* add eax,0x102660 */
     uint8_t *site = (uint8_t *)(uintptr_t)0x49b5ca;
-    if (memcmp(site, want, sizeof want)) { LOG("replay 2h: code differs, not applied"); return; }
+    uint8_t *save = (uint8_t *)(uintptr_t)0x479734;
+    if (memcmp(site, want, sizeof want) || memcmp(save, want_save, sizeof want_save)) { LOG("replay 2h: code differs, not applied"); return; }
+    static const uint8_t sv[4] = { 0x80, 0x88, 0x15, 0x00 };      /* 2400*588 = 0x158880 */
+    if (plat_patch_code(save + 1, sv, 4) != 0) { LOG("replay 2h: save area patch failed, not applied"); return; }
     static const uint8_t v[2] = { 0x20, 0x1c };                   /* 7200 */
-    if (plat_patch_code(site + 7, v, 2) == 0) LOG("replay 2h: on (replay length option up to 2 hours)");
+    if (plat_patch_code(site + 7, v, 2) == 0) LOG("replay 2h: on (replay length option up to 2 hours, save area sized for it)");
 }

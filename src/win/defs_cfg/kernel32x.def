@@ -1,0 +1,4 @@
+LIBRARY kernel32.dll
+EXPORTS
+MultiByteToWideChar@24
+WideCharToMultiByte@32

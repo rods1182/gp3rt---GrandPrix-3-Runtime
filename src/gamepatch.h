@@ -21,6 +21,8 @@ uint32_t gp3_snd_lock_waits(void);
 void gp3_fix_string_table(void);   /* GP3 1.13: short ldata\\*.str files */   /* Hor+ field of view for wide screens */
 void gp3_raise_edge_limit(void);   /* 3D edge table 2999 -> 16000, crash fix */
 uint32_t gp3_edge_overflows(void);
+int gp3_fix_line_table(int lines);  /* screen-line table for modes over 1200 lines */
+void gp3_wide_mode_lines(int *w, int *h, int fix);
 int plat_patch_code(void *addr, const void *bytes, int n);
 int plat_make_writable(void *addr, int n);
 #endif

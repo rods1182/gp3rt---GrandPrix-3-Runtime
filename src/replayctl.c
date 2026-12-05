@@ -453,7 +453,8 @@ int replayctl_held_frame(void) {
     return g_on && !g_rc_run && INREPLAY;
 }
 
-int replayctl_active(void) { return g_on && INREPLAY && rt_now_us() - g_last_gate_us < 500000; }
+static uint64_t g_active_us = 500000;   /* test runs that draw 4K in software are slower than 2 frames/s */
+int replayctl_active(void) { return g_on && INREPLAY && rt_now_us() - g_last_gate_us < g_active_us; }
 
 /* keyboard from the window procedure; returns 1 when the key is ours (not passed to the game) */
 /* is the key really down? Windows asks the system (a key-up message can get lost, e.g. when
@@ -582,6 +583,7 @@ void gp3_replay_keys(int legend) {
     g_on = 1; g_legend = legend;
 #ifndef GP3_WIN
     if (getenv("GP3_RC_FORGET")) g_forget_at = atoi(getenv("GP3_RC_FORGET"));
+    if (getenv("GP3_RC_SLOW")) g_active_us = 30000000;
 #endif
     LOG("replay keys: on (F1..F9 like GP3 2000: laps, play/pause, slow, rewind, steps, fast forward; Shift+F1 / Shift+F2 start / end%s)", legend ? ", legend on screen" : "");
 }
