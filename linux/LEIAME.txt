@@ -1,4 +1,4 @@
-GP3RT 1.2.1 para Linux
+GP3RT 1.2.2 para Linux
 Grand Prix 3 e Grand Prix 3 2000 nativos no Linux - sem Wine, sem Proton, sem Steam
 ==================================================================================
 
@@ -151,6 +151,8 @@ Principais opções:
   Widescreen: no menu de gráficos do jogo escolha 1280x1024; ela vira a
            resolução da área de trabalho (ou a que você escolher), com
            campo de visão Hor+ (mais imagem dos lados, sem esticar).
+           1440p e 4K funcionam: o GP3RT aumenta a tabela de linhas da
+           tela do jogo (tall_res_fix=1).
   Tela:    tela cheia ou janela (Alt+Enter no jogo), tamanho da janela,
            qual placa de vídeo em notebooks com duas.
   Chuva:   opacidade do spray e da fumaça (100% = original; menos evita a
@@ -218,6 +220,11 @@ Mande esses arquivos com a descrição do problema (versão do jogo 1.13 ou
   executável sem SafeDisc.
 - A tela do GPxPatch diz que ele não está instalado: falta o GPxPSup.dll
   ou a pasta gpxpdata na pasta do jogo (parte 2).
+- Defeito gráfico que vai e volta (ex.: o asfalto na chuva): ligue o
+  coletor de defeitos gráficos (Configurador, aba Avançado, Diagnóstico;
+  ou asphalt_probe=1 na seção [debug] do gp3rt.ini) só se pedirem. Ele
+  grava sozinho, enquanto você joga, na pasta gp3rt_coleta. Compacte e
+  mande essa pasta; depois desligue.
 
 
 10. CRÉDITOS
@@ -225,6 +232,11 @@ Mande esses arquivos com a descrição do problema (versão do jogo 1.13 ou
 GP3RT para Linux: Rodrigo Motta, com Claude (Anthropic).
 
 Agradecimento especial a:
+- FlaGamer, do canal "Flagamer - Automobilismo & Jogos de Corrida" no
+  YouTube (https://www.youtube.com/@FlaGamer29): levou o GP3RT para o 4K.
+  Testou versão após versão na TV 4K, gravou vídeo, mandou logs, fotos e
+  diagnósticos e rodou o coletor que achou a causa do asfalto quebrado na
+  chuva. Valeu, amigo!
 - Stephan Séguin ("Seguin" no GrandPrixGames.org): o primeiro usuário e
   o primeiro retorno; divulgou o projeto no GrandPrixGames.org, no
   GP2Forum e no grupo Grand Prix Games do Facebook; e o relato do replay

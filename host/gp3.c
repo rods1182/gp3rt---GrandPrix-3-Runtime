@@ -33,9 +33,9 @@
 #include "keys.h"
 
 #ifdef GPXP_MAIN
-#define VERSION "1.2.1"      /* GPxPatch for Linux */
+#define VERSION "1.2.2"      /* GPxPatch for Linux */
 #else
-#define VERSION "1.2.1"
+#define VERSION "1.2.2"
 #endif
 /* ------------------------------------------------------------------ */
 static FILE *g_logf;
@@ -652,12 +652,17 @@ int main(int argc, char **argv) {
     if (!ini_int("game", "skip_asserts", 1)) setenv("GP3_STRICT_ASSERTS", "1", 1);
     if (!getenv("GP3_FORCE_GPX") && !ini_int("game", "gpxpatch", 1)) setenv("GP3_NO_GPX", "1", 1);
     if (!ini_int("game", "sound3d", 1)) setenv("GP3_NO_DS3D", "1", 1);
+    if (!ini_int("video", "tall_res_fix", 1)) setenv("GP3_NO_TALLFIX", "1", 1);   /* modes over 1200 lines */
     /* replay ([game], same keys as gp3rt.ini on Windows) */
-    if (!ini_int("game", "replay_keys", 1)) setenv("GP3_NO_REPLAYKEYS", "1", 1);
+    /* the GP3 2000 replay keys go with the whole-race replay: with gp3replay=0 the replay is GP3's own */
+    if (!ini_int("game", "replay_keys", 1) || !ini_int("game", "gp3replay", 1)) setenv("GP3_NO_REPLAYKEYS", "1", 1);
     if (!ini_int("game", "replay_legend", 1)) setenv("GP3_NO_REPLAYLEGEND", "1", 1);
     if (!ini_int("game", "replay_fx_fix", 1)) setenv("GP3_NO_FXFIX", "1", 1);
     if (!ini_int("game", "replay_2h", 1)) setenv("GP3_NO_REPLAY2H", "1", 1);
     if (!ini_int("game", "gp3replay", 1)) setenv("GP3_NO_GP3REPLAY", "1", 1);
+    /* graphics glitch collector ([debug] asphalt_probe): results in <game>/gp3rt_coleta */
+    static char probe_dir[PATH_MAX + 16];
+    if (ini_int("debug", "asphalt_probe", 0)) { snprintf(probe_dir, sizeof probe_dir, "%s/gp3rt_coleta", g_game_dir); extra[ne++] = "--asphalt-probe"; extra[ne++] = probe_dir; }
     static char ws_w[16], ws_h[16], fov[16];
     int ww = ini_int("video", "wide_width", -1), wh = ini_int("video", "wide_height", -1);
     if (ww < 0 || wh < 0) { SDL_DisplayMode d; if (!SDL_GetDesktopDisplayMode(0, &d)) { ww = d.w; wh = d.h; } else ww = wh = 0; }

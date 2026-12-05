@@ -100,7 +100,12 @@ static void cfg_load(void) {
     GetPrivateProfileStringA("debug", "capture", "", g_capture_path, sizeof g_capture_path, ini);
     { extern int g_frame_dump; extern char g_frame_dump_dir[];
       g_frame_dump = (int)GetPrivateProfileIntA("debug", "frame_dump", 1, ini);
-      gp3_snprintf(g_frame_dump_dir, 600, "%s\\screens", g_game_dir); }
+      gp3_snprintf(g_frame_dump_dir, 600, "%s\\screens", g_game_dir);
+      extern int g_asphalt_probe; extern char g_probe_dir[600];
+      g_asphalt_probe = (int)GetPrivateProfileIntA("debug", "asphalt_probe", 0, ini);
+      gp3_snprintf(g_probe_dir, 600, "%s\\gp3rt_coleta", g_game_dir);
+      { extern char g_probe_logpath[600]; gp3_snprintf(g_probe_logpath, 600, "%s\\gp3rt.log", g_game_dir); }
+      if (g_asphalt_probe) g_frame_dump = 1; }
     if (g_wcfg.internal_scale < 0) g_wcfg.internal_scale = 0;
     if (g_wcfg.internal_scale > 4) g_wcfg.internal_scale = 4;
     gp3_snprintf(g_cfg.dump_dir, sizeof g_cfg.dump_dir, "%s\\screens", g_game_dir);
@@ -413,8 +418,13 @@ static void install_hooks(void) {
     }
     o_CoCreateInstance = iat_hook(exe, "ole32.dll", "CoCreateInstance", (void *)h_CoCreateInstance);
     { int ww = (int)GetPrivateProfileIntA("video", "wide_width", 0, g_ini_path), wh = (int)GetPrivateProfileIntA("video", "wide_height", 0, g_ini_path);
-      if (ww < 0 || wh < 0) { ww = GetSystemMetrics(0 /*SM_CXSCREEN*/); wh = GetSystemMetrics(1 /*SM_CYSCREEN*/); }
-      if (ww > 0 && wh > 0) gp3_widen_modes(ww, wh);
+      if (ww < 0 || wh < 0) {
+          /* real pixels: without this a 150% scaled 3840x2160 desktop reads as 2560x1440 */
+          typedef BOOL (WINAPI *dpi_t)(void); HMODULE u = GetModuleHandleA("user32.dll");
+          dpi_t dpi = u ? (dpi_t)GetProcAddress(u, "SetProcessDPIAware") : NULL; if (dpi) dpi();
+          ww = GetSystemMetrics(0 /*SM_CXSCREEN*/); wh = GetSystemMetrics(1 /*SM_CYSCREEN*/);
+      }
+      if (ww > 0 && wh > 0) { gp3_wide_mode_lines(&ww, &wh, (int)GetPrivateProfileIntA("video", "tall_res_fix", 1, g_ini_path)); gp3_widen_modes(ww, wh); }
       if (GetPrivateProfileIntA("video", "hor_plus", 1, g_ini_path)) gp3_hor_plus((int)GetPrivateProfileIntA("video", "fov_percent", 100, g_ini_path));
       }
     if (GetPrivateProfileIntA("game", "str_guard", 1, g_ini_path)) gp3_fix_string_table();
@@ -422,7 +432,12 @@ static void install_hooks(void) {
     if (GetPrivateProfileIntA("game", "sound_lock_fix", 1, g_ini_path)) gp3_fix_sound_lock();
     if (GetPrivateProfileIntA("game", "replay_fx_fix", 1, g_ini_path)) gp3_fix_replay_effects();
     if (GetPrivateProfileIntA("game", "replay_2h", 1, g_ini_path)) gp3_replay_2h();
-    { extern void gp3_replay_keys(int legend); if (GetPrivateProfileIntA("game", "replay_keys", 1, g_ini_path)) gp3_replay_keys(GetPrivateProfileIntA("game", "replay_legend", 1, g_ini_path)); }
+    /* the GP3 2000 replay keys and their legend go with the whole-race replay: with gp3replay=0 the
+       replay is GP3's own, keys included */
+    { extern void gp3_replay_keys(int legend);
+      int rp = GetPrivateProfileIntA("game", "gp3replay", 1, g_ini_path), rk = GetPrivateProfileIntA("game", "replay_keys", 1, g_ini_path);
+      if (rp && rk) gp3_replay_keys(GetPrivateProfileIntA("game", "replay_legend", 1, g_ini_path));
+      else if (rk) LOG("replay keys: off (gp3replay=0: GP3's own replay)"); }
     /* GP3Replay.dll (replay of the whole race, GP3 1.13): an optional add-on, loaded when it is in the game folder */
     if (GetPrivateProfileIntA("game", "gp3replay", 1, g_ini_path)) {
         char vp[1100]; gp3_snprintf(vp, sizeof vp, "%s\\GP3Replay.dll", g_game_dir);

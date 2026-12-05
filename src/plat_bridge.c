@@ -258,9 +258,37 @@ void video_init(void) {
 }
 void script_start(void) {}
 
+/* tests: GP3_CTL=<file>, the same live control lines as the headless runner (key/keydown/keyup
+   <vk hex>, click/up/move <x> <y>, shot <name>, peekd <va>) - for driving the OpenGL path here */
+static void bridge_ctl_poll(void) {
+    static const char *fn; static long off; static uint32_t lastchk; static int init;
+    if (!init) { init = 1; fn = getenv("GP3_CTL"); }
+    if (!fn) return;
+    uint32_t now = rt_ticks_ms(); if (now - lastchk < 100) return; lastchk = now;
+    FILE *f = fopen(fn, "r"); if (!f) return;
+    fseek(f, off, SEEK_SET); char line[256];
+    extern int vk_to_scancode(int vk);
+    while (fgets(line, sizeof line, f)) {
+        if (!strchr(line, '\n')) break;
+        off = ftell(f);
+        char cmd[32] = "", a1[200] = "", a2[32] = "";
+        sscanf(line, "%31s %199s %31s", cmd, a1, a2);
+        LOG("ctl: %s %s %s", cmd, a1, a2);
+        int vk = (int)strtol(a1, NULL, 0);
+        if (!strcmp(cmd, "keydown")) win_input_key(vk, vk_to_scancode(vk), 1);
+        else if (!strcmp(cmd, "keyup")) win_input_key(vk, vk_to_scancode(vk), 0);
+        else if (!strcmp(cmd, "click")) win_input_mouse(atoi(a1), atoi(a2), 1, 1);
+        else if (!strcmp(cmd, "up")) win_input_mouse(atoi(a1), atoi(a2), 1, 0);
+        else if (!strcmp(cmd, "move")) win_input_mouse(atoi(a1), atoi(a2), 0, 0);
+        else if (!strcmp(cmd, "shot")) plat_screenshot(a1);
+        else if (!strcmp(cmd, "peekd")) { unsigned long va = strtoul(a1, NULL, 16); LOG("ctl: peek %lx = %d", va, *(volatile int32_t *)(uintptr_t)va); }
+    }
+    fclose(f);
+}
 void plat_pump(void) {
     static uint32_t quit_t;
     if (!g_br) return;
+    bridge_ctl_poll();
     uint32_t tail = g_br->ev_tail;
     while (tail != A_LOAD(&g_br->ev_head)) {
         br_event_t e = g_br->ev[tail % BR_NEV];
@@ -314,3 +342,5 @@ void plat_audio_write(const int16_t *lr, uint32_t frames) {
 
 /* force feedback commands go to the host (SDL_Haptic) */
 void plat_ff(const br_ff_t *f) { if (g_br) { br_send(BR_FF, f, sizeof *f, NULL, 0); host_kick(); } }
+/* asphalt probe: a screenshot of the glitch, named after the moment */
+void plat_request_shot(void) { static int n; char nm[32]; snprintf(nm, sizeof nm, "coleta_%02d", ++n); plat_screenshot(nm); }

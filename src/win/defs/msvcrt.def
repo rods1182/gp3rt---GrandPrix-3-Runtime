@@ -50,3 +50,5 @@ pow
 sqrt
 fabs
 __iob_func
+remove
+rename

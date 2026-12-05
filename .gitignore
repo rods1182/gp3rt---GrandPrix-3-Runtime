@@ -3,3 +3,5 @@ out/
 deps/
 *.o
 *.log
+host/classic_font.h
+deps

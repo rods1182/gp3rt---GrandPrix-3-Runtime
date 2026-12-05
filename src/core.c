@@ -494,6 +494,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--script") && i + 1 < argc) snprintf(g_cfg.script, sizeof g_cfg.script, "%s", argv[++i]);
         else if (!strcmp(a, "--log") && i + 1 < argc) { g_log = fopen(argv[++i], "w"); if (g_log) setvbuf(g_log, NULL, _IOLBF, 0); }   /* line by line: nothing lost in a crash */
         else if (!strcmp(a, "--trace-d3d")) g_trace_d3d = 1;
+        else if (!strcmp(a, "--asphalt-probe") && i + 1 < argc) { extern int g_asphalt_probe; extern char g_probe_dir[600]; g_asphalt_probe = 1; snprintf(g_probe_dir, 600, "%s", argv[++i]); }
+        else if (!strcmp(a, "--frame-dump") && i + 1 < argc) { extern int g_frame_dump; extern char g_frame_dump_dir[]; g_frame_dump = 1; snprintf(g_frame_dump_dir, 600, "%s", argv[++i]); }
         else if (!strcmp(a, "--inject") && i + 1 < argc) { g_inject = argv[++i]; }
         else if (!strcmp(a, "--native-ddraw")) { extern int g_native_ddraw; g_native_ddraw = 1; }
         else if (!strcmp(a, "--trap-selftest")) g_trap_selftest = 1;
@@ -562,7 +564,7 @@ int main(int argc, char **argv) {
 
     video_init();
     gp3_addrs_reset();
-    if (g_wide_w > 0 && g_wide_h > 0) gp3_widen_modes(g_wide_w, g_wide_h);
+    if (g_wide_w > 0 && g_wide_h > 0) { if (!getenv("GP3_TALL_RAW")) gp3_wide_mode_lines(&g_wide_w, &g_wide_h, !getenv("GP3_NO_TALLFIX"));   /* GP3_TALL_RAW: test, as before the fix */ gp3_widen_modes(g_wide_w, g_wide_h); }
     if (g_fov > 0) gp3_hor_plus(g_fov);
     if (!getenv("GP3_NO_EDGEFIX")) gp3_raise_edge_limit();
     /* GPxPatch (when present) */

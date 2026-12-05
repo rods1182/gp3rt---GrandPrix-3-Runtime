@@ -1,4 +1,4 @@
-# Referência do gp3rt.ini — 1.2.1
+# Referência do gp3rt.ini — 1.2.2
 
 Valores abaixo copiados do INI fornecido. São os valores **distribuídos**, não uma auditoria de todos os padrões internos quando uma chave é omitida. Feche o jogo antes de editar.
 
@@ -19,6 +19,7 @@ Valores abaixo copiados do INI fornecido. São os valores **distribuídos**, nã
 | `spray_near_fade` | `1` | 1 reduz nuvens de spray muito próximas da câmera. |
 | `wide_width` | `-1` | -1 usa desktop; 0 desativa override; ou largura fixa. Configure junto da altura. |
 | `wide_height` | `-1` | -1 usa desktop; 0 desativa override; ou altura fixa. Selecione 1280×1024 no jogo. |
+| `tall_res_fix` | `1` | 1 permite mais de 1200 linhas (1440p, 4K): as tabelas por linha da tela do jogo são trocadas por maiores na memória; 0 baixa essas resoluções para 1080 linhas. GP3 1.13 e GP3 2000. |
 | `hor_plus` | `1` | 1 habilita correção Hor+ nas builds reconhecidas. |
 | `fov_percent` | `100` | 100 é padrão; maior abre o campo de visão; menor aproxima. |
 
@@ -31,7 +32,7 @@ Valores abaixo copiados do INI fornecido. São os valores **distribuídos**, nã
 | `str_guard` | `1` | 1 habilita proteção da tabela de strings no GP3 1.13 reconhecido. |
 | `edge_fix` | `1` | 1 amplia o limite de geometria por quadro do jogo (2.999 → 16.000 bordas, área de trabalho 100 KB → 2 MB) e impede o fechamento quando esse limite estoura. GP3 1.13 e GP3 2000. |
 | `sound_lock_fix` | `1` | GP3 2000: corrige na memória a "trava" do som 3D que deixava o jogo fechar em corridas longas (gp3_2000.exe+0x13d49b) em processadores de vários núcleos. |
-| `replay_keys` | `1` | GP3 1.13: teclas do replay do GP3 2000 (F1 a F9): voltas, play/pausa, câmera lenta, voltar/avançar suaves, quadro a quadro. Guarda uma foto da corrida por segundo (~10 KB). Shift+F1 vai para a largada; Shift+F2, para o ponto em que a corrida parou. |
+| `replay_keys` | `1` | GP3 1.13, só com `gp3replay=1` (desligado, o replay é o padrão do GP3): teclas do replay do GP3 2000 (F1 a F9): voltas, play/pausa, câmera lenta, voltar/avançar suaves, quadro a quadro. Guarda uma foto da corrida por segundo (~10 KB). Shift+F1 vai para a largada; Shift+F2, para o ponto em que a corrida parou. |
 | `replay_legend` | `1` | Mostra a legenda das teclas F1 a F9 embaixo da tela no replay (F9 alterna). |
 | `replay_fx_fix` | `1` | GP3 1.13: o spray da chuva e a fumaça não somem mais depois de voltar o replay. |
 | `replay_2h` | `1` | GP3 2000: o controle "Length of replay" vai até 2:00:00 (o jogo para em 1:30:00). |
@@ -56,3 +57,4 @@ Valores abaixo copiados do INI fornecido. São os valores **distribuídos**, nã
 | `log_level` | `1` | 0 erros; 1 informações; 2 detalhado. |
 | `trace_d3d` | `0` | Rastreamento de chamadas gráficas; deixe 0 no uso normal. |
 | `frame_dump` | `1` | 1 habilita diagnóstico por Ctrl+F11 / Ctrl+Print Screen. |
+| `asphalt_probe` | `0` | 1 liga o coletor de defeitos gráficos: grava sozinho, enquanto se joga, quando e onde o reflexo da pista aparece sem asfalto por cima (pixels, lista de desenho, foto e cópia da memória do jogo) em `gp3rt_coleta`. Só quando pedirem; pode deixar o jogo um pouco mais lento. |

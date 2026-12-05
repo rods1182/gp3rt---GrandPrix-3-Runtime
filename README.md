@@ -16,14 +16,14 @@ No Linux, o GP3RT roda o Gp3.exe original sem Wine, com o mesmo código, as mesm
 
 ## Download
 
-Abra **Releases**, à direita desta página, e baixe o **GP3RT-1.2.1-Windows.zip** (Windows) ou o **GP3RT-1.2.1-Linux.tar.gz** (Linux 64 bits) da versão publicada. Os links automáticos **Source code (zip)** e **Source code (tar.gz)** são para desenvolvimento e não incluem a DLL pronta.
+Abra **Releases**, à direita desta página, e baixe o **GP3RT-1.2.2-Windows.zip** (Windows) ou o **GP3RT-1.2.2-Linux.tar.gz** (Linux 64 bits) da versão publicada. Os links automáticos **Source code (zip)** e **Source code (tar.gz)** são para desenvolvimento e não incluem a DLL pronta.
 
 ## Estado do projeto
 
 | Componente | Estado deste material |
 | --- | --- |
-| Windows | DLL 1.2.1 fornecida no pacote da comunidade |
-| Linux | Pacote 1.2.1 (gp3, gp3-game e a tela do GPxPatch), Linux 64 bits com SDL2; GPxPatch 4.52 não incluído |
+| Windows | DLL 1.2.2 fornecida no pacote da comunidade |
+| Linux | Pacote 1.2.2 (gp3, gp3-game e a tela do GPxPatch), Linux 64 bits com SDL2; GPxPatch 4.52 não incluído |
 | Jogos reconhecidos pelo código | GP3 1.13 e GP3 2000; outras builds podem ter recursos específicos desativados |
 | Sistemas alvo | Windows 10 e 11; matriz de testes comunitários ainda em construção |
 | Escopo | Windows e Linux; a edição Linux era o GP3 Reborn ([repositório antigo, arquivado](https://github.com/rods1182/gp3reborn-linux)) |
@@ -41,6 +41,7 @@ Abra **Releases**, à direita desta página, e baixe o **GP3RT-1.2.1-Windows.zip
 - Correção 1.0.2 para o GP3 / GP3 2000 que fechava sozinho ao entrar na pista.
 - Correção 1.0.3 para pistas muito detalhadas (ex.: pistas de 1998 do Belini): carros só com as rodas, polígonos cinza e fechamento com a câmera de TV afastada. O limite de geometria por quadro do GP3 passou de 2.999 para 16.000 (`edge_fix=1`).
 - 1.1.0: bem mais leve para o processador (o desenho do quadro vai para a placa de uma vez); texturas mais rápidas em PCs sem placa dedicada; correção do GP3 2000 fechando em corridas longas por um erro do próprio som 3D (`sound_lock_fix=1`); foco devolvido ao jogo quando outra janela o rouba escondida atrás dele; configurador que abre a pasta do jogo e lê o gp3rt.ini e o gp3rt.log.
+- 1.2.2: 1440p e 4K (o jogo fechava; agora as tabelas por linha da tela são trocadas por maiores na memória, `tall_res_fix=1`); asfalto quebrado na chuva em 1440p/4K corrigido; resolução interna que se ajusta sozinha à placa; retrovisor embaixo do volante corrigido; save do GP3 2000 com replay acima de 1h30; configurador em abas e **GP3RT-Configurador.exe**, que abre e salva o gp3rt.ini direto na pasta do jogo; coletor de defeitos gráficos (`asphalt_probe`). Com o FlaGamer e Stephan Séguin.
 - 1.2.1: o replay volta até a largada também depois de carregar uma corrida salva (usa as fotos que o GP3Replay.dll guarda no save); R logo depois de carregar, sem P, não deixa mais o replay preso voltando; teclas novas Shift+F1 (largada) e Shift+F2 (ponto em que a corrida parou). Relatado por Stephan Séguin.
 - 1.2.0: **GP3Replay.dll** (GP3 1.13), o replay da corrida inteira sem executável extra, substituindo o GP3 Video (gp3v.exe), com inspiração no trabalho do Rafa; teclas do replay iguais às do GP3 2000 (F1 a F9, legenda na tela), com voltar e avançar suaves e o replay idêntico à corrida; spray e fumaça que não somem mais depois de voltar o replay; replay de até 2 horas no GP3 2000 (o jogo parava em 1h30). Opções `gp3replay`, `replay_keys`, `replay_legend`, `replay_fx_fix` e `replay_2h`.
 
@@ -75,6 +76,7 @@ Veja [CONTRIBUTING.md](CONTRIBUTING.md), [limitações](docs/LIMITACOES.md) e [h
 - Desenvolvimento com assistência de **Claude / Anthropic**, conforme os créditos do pacote original.
 - Jogo original: **Geoff Crammond / MicroProse**.
 - Referência da abordagem de FOV widescreen: **WidePrix3**, de **hatcher the patcher**, conforme comentários do código.
+- ⭐ **FlaGamer**, do canal [Flagamer - Automobilismo & Jogos de Corrida](https://www.youtube.com/@FlaGamer29) no YouTube: levou o GP3RT para o 4K. Testou versão após versão na TV 4K com a RTX 5080, gravou vídeo, mandou logs, fotos e diagnósticos e rodou o coletor automático que encontrou a causa do asfalto quebrado na chuva. A 1.2.2 é, em boa parte, dele. Valeu, amigo!
 - **Stephan Séguin** ("Seguin" no GrandPrixGames.org): primeiro usuário e primeiro retorno; divulgou o projeto no GrandPrixGames.org, no GP2Forum e no grupo Grand Prix Games do Facebook.
 - **JF ("BeADriver")**: o log que revelou o erro do som 3D do GP3 2000 em corridas longas e o teste da correção.
 - **Rafa**, criador do Gp3Video, que deu ao GP3 1.13 o replay da corrida inteira: a inspiração do GP3Replay.dll.
@@ -96,14 +98,14 @@ On Linux, GP3RT runs the original Gp3.exe without Wine, with the same code, the 
 
 ## Download
 
-Open **Releases** on the right side of this page and download **GP3RT-1.2.1-Windows.zip** (Windows) or **GP3RT-1.2.1-Linux.tar.gz** (64-bit Linux) from the published release. The automatically generated **Source code (zip)** and **Source code (tar.gz)** archives are intended for development and do not include the compiled DLL.
+Open **Releases** on the right side of this page and download **GP3RT-1.2.2-Windows.zip** (Windows) or **GP3RT-1.2.2-Linux.tar.gz** (64-bit Linux) from the published release. The automatically generated **Source code (zip)** and **Source code (tar.gz)** archives are intended for development and do not include the compiled DLL.
 
 ## Project status
 
 | Component | Current status |
 | --- | --- |
-| Windows | DLL version 1.2.1 supplied in the community package |
-| Linux | Package 1.2.1 (gp3, gp3-game and the GPxPatch screen), 64-bit Linux with SDL2; GPxPatch 4.52 not included |
+| Windows | DLL version 1.2.2 supplied in the community package |
+| Linux | Package 1.2.2 (gp3, gp3-game and the GPxPatch screen), 64-bit Linux with SDL2; GPxPatch 4.52 not included |
 | Game builds recognized by the code | GP3 1.13 and GP3 2000; specific features may be disabled on other builds |
 | Target operating systems | Windows 10 and 11; the community testing matrix is still being developed |
 | Scope | Windows and Linux; the Linux edition used to be GP3 Reborn ([old repository, archived](https://github.com/rods1182/gp3reborn-linux)) |
@@ -121,6 +123,7 @@ Open **Releases** on the right side of this page and download **GP3RT-1.2.1-Wind
 - Version 1.0.2 fix for GP3 / GP3 2000 closing by itself when entering the track.
 - Version 1.0.3 fix for very detailed tracks (e.g. Belini's 1998 tracks): cars reduced to wheels, grey polygons and crashes with the TV camera pulled back. GP3's per-frame geometry limit was raised from 2,999 to 16,000 (`edge_fix=1`).
 - 1.1.0: much lighter on the processor (each frame's drawing goes to the GPU in one go); faster textures on PCs without a dedicated GPU; fix for GP3 2000 closing in long races because of a bug in its own 3D sound (`sound_lock_fix=1`); focus returned to the game when a hidden window steals it; configurator that opens the game folder and reads gp3rt.ini and gp3rt.log.
+- 1.2.2: 1440p and 4K (the game closed; the per-screen-line tables are now swapped for bigger ones in memory, `tall_res_fix=1`); broken track surface in the rain at 1440p/4K fixed; internal resolution that fits the card by itself; mirror view under the steering wheel fixed; GP3 2000 saves with replays over 1h30; configurator in tabs and **GP3RT-Configurador.exe**, which opens and saves gp3rt.ini straight in the game folder; graphics glitch collector (`asphalt_probe`). With FlaGamer and Stephan Séguin.
 - 1.2.1: the replay goes back to the start also after loading a saved race (it uses the snapshots GP3Replay.dll keeps in the save); R right after loading, without P, no longer leaves the replay stuck rewinding; new keys Shift+F1 (start of the race) and Shift+F2 (where the race stopped). Reported by Stephan Séguin.
 - 1.2.0: **GP3Replay.dll** (GP3 1.13), a whole-race replay with no extra executable, replacing GP3 Video (gp3v.exe) and inspired by Rafa's work; GP3 2000-style replay keys (F1 to F9, on-screen legend) with smooth rewind and fast forward and a replay identical to the race; rain spray and smoke no longer vanish after rewinding; GP3 2000 replays up to 2 hours (the game stopped at 1h30). Options `gp3replay`, `replay_keys`, `replay_legend`, `replay_fx_fix` and `replay_2h`.
 
@@ -155,6 +158,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md), [limitations](docs/LIMITACOES.md), and t
 - Development assistance from **Claude / Anthropic**, as credited in the original package.
 - Original game: **Geoff Crammond / MicroProse**.
 - Reference for the widescreen FOV approach: **WidePrix3**, by **hatcher the patcher**, as acknowledged in the code comments.
+- ⭐ **FlaGamer**, of the YouTube channel [Flagamer - Automobilismo & Jogos de Corrida](https://www.youtube.com/@FlaGamer29): he took GP3RT to 4K. He tested build after build on his 4K TV with an RTX 5080, recorded video, sent logs, screenshots and diagnostics, and ran the automatic collector that found the cause of the broken track surface in the rain. Much of 1.2.2 is his. Thanks, friend!
 - **Stephan Séguin** ("Seguin" on GrandPrixGames.org): the first user and the first feedback; he spread the word on GrandPrixGames.org, GP2Forum and the Grand Prix Games group on Facebook.
 - **JF ("BeADriver")**: the log that revealed GP3 2000's 3D sound bug in long races, and testing the fix.
 - **Rafa**, creator of Gp3Video, who gave GP3 1.13 its whole-race replay: the inspiration for GP3Replay.dll.

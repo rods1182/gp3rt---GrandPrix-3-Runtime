@@ -8,9 +8,9 @@ An independent project by Rodrigo Motta (Rods), developed with Claude (Anthropic
 
 ## Download and status
 
-Open **Releases** and download **GP3RT-1.2.1-Windows.zip** (Windows) or **GP3RT-1.2.1-Linux.tar.gz** (64-bit Linux). GitHub's automatic **Source code** archives do not contain the ready-to-use DLL.
+Open **Releases** and download **GP3RT-1.2.2-Windows.zip** (Windows) or **GP3RT-1.2.2-Linux.tar.gz** (64-bit Linux). GitHub's automatic **Source code** archives do not contain the ready-to-use DLL.
 
-The supplied Windows DLL identifies as version 1.2.1 and targets GP3 1.13 and GP3 2000 on Windows 10/11. The Linux edition (formerly GP3 Reborn) runs the original Gp3.exe without Wine, with the same code and the same gp3rt.ini options; see the [Linux README](linux/README.txt). Since 1.2.1 both are released together from this repository. Documentation was prepared through static inspection; no game execution or rebuild was performed.
+The supplied Windows DLL identifies as version 1.2.2 and targets GP3 1.13 and GP3 2000 on Windows 10/11. The Linux edition (formerly GP3 Reborn) runs the original Gp3.exe without Wine, with the same code and the same gp3rt.ini options; see the [Linux README](linux/README.txt). Since 1.2.1 both are released together from this repository. Documentation was prepared through static inspection; no game execution or rebuild was performed.
 
 ## Features
 
@@ -35,6 +35,6 @@ The executable file on disk is not rewritten, but runtime hooks and patches modi
 
 Open an Issue with game/runtime versions, OS, CPU/GPU, driver, GPxPatch settings, track/mods, reproduction steps and `gp3rt.log`. Save the log before restarting. Ctrl+F11 captures a diagnostic frame in `screens/frame_NNNNN`; review it for personal information and mod content before sharing.
 
-Project and testing: Rodrigo Motta. Development assistance: Claude / Anthropic. Original game: Geoff Crammond / MicroProse. Widescreen FOV approach credited in source to WidePrix3 by hatcher the patcher. Special thanks to Stephan Séguin ("Seguin"), the first user and the one who spread the word, and to JF ("BeADriver") for the log that revealed GP3 2000's 3D sound bug. Thanks to Rafa, creator of Gp3Video, the inspiration for GP3Replay.dll. Thanks to GPxPatch authors and the GP3 community.
+Project and testing: Rodrigo Motta. Development assistance: Claude / Anthropic. Original game: Geoff Crammond / MicroProse. Widescreen FOV approach credited in source to WidePrix3 by hatcher the patcher. Special thanks to FlaGamer (YouTube: [Flagamer - Automobilismo & Jogos de Corrida](https://www.youtube.com/@FlaGamer29)), who took GP3RT to 4K: build after build on a 4K TV, logs, videos and the collector runs that found the rain track glitch. Special thanks also to Stephan Séguin ("Seguin"), the first user and the one who spread the word, and to JF ("BeADriver") for the log that revealed GP3 2000's 3D sound bug. Thanks to Rafa, creator of Gp3Video, the inspiration for GP3Replay.dll. Thanks to GPxPatch authors and the GP3 community.
 
 Unofficial fan project; no commercial game assets or executables are included. No software license has been selected in this preparation; see [licensing status](STATUS-LICENCA.md).

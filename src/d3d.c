@@ -37,6 +37,7 @@ typedef struct sx {
     uint8_t *ovl; int novl;                /* overlay rows: CPU memory holds key + new pixels, not yet composited */
     uint64_t tex_hash;                     /* content of the last texture upload */
     struct tpool *pe;                      /* shared texture (content cache) this surface currently shows */
+    rtarget_t *big; int big_w, big_h, big_ok;   /* strip saved past this surface's size (see strip_blit) */
 } sx_t;
 
 /* Texture content cache. GP3 keeps its track and car textures in a small set of
@@ -795,6 +796,55 @@ void d3d_cpu_written_rows(ddsurf_t *s, int y0, int y1) {
  * renderer (colour fills -> clears, copies from CPU surfaces -> textured quads). */
 /* source image lives on the GPU (CPU copy not current) */
 static int gpu_resident(ddsurf_t *s) { sx_t *x = s ? s->gpu : NULL; return x && x->tgt && !x->cpu_valid; }
+/* Every frame GP3 saves a strip of the cockpit (bottom middle of the screen, where the mirror
+ * views are drawn first) into a 512x256 offscreen surface and copies it back afterwards. The
+ * strip grows with the resolution: at 2560x1440 it is 654x142, at 3840x2160 about 980x213, wider
+ * than the surface. Only the part that fit came back, and the rest of the strip kept the mirror
+ * view (FlaGamer: a mirror under the steering wheel at 4K). Here a strip past the surface's
+ * size goes to a target of ours as big as needed, and the copy back reads it from there. */
+static int strip_blit(ddsurf_t *d, const RECT *dr, ddsurf_t *s, const RECT *sr, DWORD flags) {
+    if (!g_rdr || !s || !d || s == d || !dr || !sr || (flags & ~0x1000000u)) return 0;
+    int dw = dr->right - dr->left, dh = dr->bottom - dr->top;
+    if (dw <= 0 || dh <= 0 || dw != sr->right - sr->left || dh != sr->bottom - sr->top || dr->left < 0 || dr->top < 0 || sr->left < 0 || sr->top < 0) return 0;
+    /* save: the destination rectangle passes the destination surface */
+    if ((dr->right > d->w || dr->bottom > d->h) && sr->right <= s->w && sr->bottom <= s->h && !d->is_primary
+        && !(d->caps.caps & 0x200) && d->bpp == s->bpp) {
+        rtarget_t *t = gpu_need(d);
+        sx_t *x = d->gpu;
+        if (!t || !x) return 0;
+        if (x->big && (x->big_w < dr->right || x->big_h < dr->bottom)) { RDR->target_destroy(x->big); x->big = NULL; }
+        if (!x->big) {   /* with room to spare: the strip moves and changes size a little with the car */
+            x->big_w = (dr->right + 64 + 63) & ~63; x->big_h = (dr->bottom + 64 + 63) & ~63;
+            x->big = RDR->target_create(x->big_w, x->big_h, g_render_scale);
+            static int nlog; if (nlog++ < 4) LOG("cockpit strip %dx%d is bigger than its %dx%d save surface: kept in a %dx%d one of ours", dw, dh, d->w, d->h, x->big_w, x->big_h);
+        }
+        x->big_ok = 0;
+        if (!gpu_resident(s)) return 0;            /* frame not on the GPU: the old path (no full restore) */
+        rtarget_t *st = gpu_need(s);
+        RDR->copy_from(x->big, dr->left, dr->top, dw, dh, st, sr->left, sr->top, dw, dh);
+        int cw = d->w - dr->left, ch = d->h - dr->top;   /* and the part that fits, unscaled */
+        if (cw > dw) cw = dw; if (ch > dh) ch = dh;
+        if (cw > 0 && ch > 0) RDR->copy_from(t, dr->left, dr->top, cw, ch, st, sr->left, sr->top, cw, ch);
+        gpu_written(d);
+        x->big_ok = 1;
+        g_gpu_copies++;
+        return 1;
+    }
+    /* copy back: the source rectangle passes the source surface, which holds a full strip */
+    sx_t *xs = s->gpu;
+    if ((sr->right > s->w || sr->bottom > s->h) && xs && xs->big && xs->big_ok && sr->right <= xs->big_w && sr->bottom <= xs->big_h
+        && dr->right <= d->w && dr->bottom <= d->h) {
+        sx_t *xd = d->gpu;
+        if (!xd || !xd->tgt || !g_rdr) return 0;
+        if (xd->cpu_valid) return 0;
+        rtarget_t *t = gpu_need(d);
+        RDR->copy_from(t, dr->left, dr->top, dw, dh, xs->big, sr->left, sr->top, dw, dh);
+        gpu_written(d);
+        g_gpu_copies++;
+        return 1;
+    }
+    return 0;
+}
 int d3d_gpu_blit(ddsurf_t *d, const RECT *dr_, ddsurf_t *s, const RECT *sr_, DWORD flags, const void *fx_) {
     /* plain copy from a GPU-resident image into an offscreen plain surface (GP3 saves the
      * cockpit strip this way every frame): give the destination a GPU image too */
@@ -803,6 +853,7 @@ int d3d_gpu_blit(ddsurf_t *d, const RECT *dr_, ddsurf_t *s, const RECT *sr_, DWO
         LOG("surface %p %dx%d now GPU resident (copied from a 3D surface)", (void *)d, d->w, d->h);
         gpu_need(d);
     }
+    if (strip_blit(d, dr_, s, sr_, flags)) return 1;
     sx_t *x = d->gpu;
     if (!x || !x->tgt || !g_rdr) return 0;
     if (x->cpu_valid && !(s && s != d && gpu_resident(s))) return 0;   /* CPU copy is current: plain CPU blit */
@@ -878,7 +929,11 @@ int d3d_present_hook(ddsurf_t *front) {
         }
         { extern const uint32_t *replayctl_legend(int *w, int *h, int *scale); int lw, lh, ls;
           const uint32_t *L = replayctl_legend(&lw, &lh, &ls);
-          if (L) { int dw = lw / ls, dh = lh / ls; RDR->blit(x->tgt, (front->w - dw) / 2, front->h - dh - 6, dw, dh, L, lw, lh, lw, 1); } }
+          if (L) {   /* sized for 640x480..720 lines; taller modes (1080, 1440, 2160) get it bigger, so it stays readable */
+              int dw = lw / ls, dh = lh / ls, k = front->h > 720 ? front->h * 100 / 720 : 100;
+              if (dw * k / 100 > front->w - 16) k = (front->w - 16) * 100 / dw;
+              if (k > 100) { dw = dw * k / 100; dh = dh * k / 100; }
+              RDR->blit(x->tgt, (front->w - dw) / 2, front->h - dh - 6 * (k > 100 ? k : 100) / 100, dw, dh, L, lw, lh, lw, 1); } }
         uint64_t tp = rt_now_us();
         RDR->present(x->tgt, front->w, front->h);
         g_t_present += rt_now_us() - tp;
@@ -892,6 +947,7 @@ void d3d_surface_released(ddsurf_t *s) {
     if (x->pe) tp_release(x);
     else if (x->tex && g_rdr) g_rdr->tex_destroy(x->tex);
     if (x->tgt && g_rdr) g_rdr->target_destroy(x->tgt);
+    if (x->big && g_rdr) g_rdr->target_destroy(x->big);
     if (g_guard.s == s) { plat_protect(g_guard.base, g_guard.len, 2); free(g_guard.rows); g_guard.rows = NULL; g_guard.s = NULL; }
     free(x->dirty); free(x->rowok); free(x->ovl);
     free(x); s->gpu = NULL;
@@ -1724,7 +1780,9 @@ void rdr_init(void) {
     extern char g_capture_path[];
     if (g_capture_path[0]) { extern rbackend_t *rdr_capture_wrap(rbackend_t *, const char *); g_rdr = rdr_capture_wrap(g_rdr, g_capture_path); }
     { extern int g_frame_dump; extern char g_frame_dump_dir[];
-      if (g_frame_dump && g_frame_dump_dir[0]) { extern rbackend_t *rdr_framedump_wrap(rbackend_t *, const char *); g_rdr = rdr_framedump_wrap(g_rdr, g_frame_dump_dir); } }
+      extern int g_asphalt_probe; extern char g_probe_dir[600];
+      if (g_asphalt_probe && !g_frame_dump_dir[0]) snprintf(g_frame_dump_dir, 600, "%s/screens", g_probe_dir);
+      if ((g_frame_dump || g_asphalt_probe) && g_frame_dump_dir[0]) { extern rbackend_t *rdr_framedump_wrap(rbackend_t *, const char *); g_rdr = rdr_framedump_wrap(g_rdr, g_frame_dump_dir); } }
     g_rdr_tid = os_thread_id();
     LOG("renderer: %s (thread %u)", g_rdr->name, g_rdr_tid);
 }

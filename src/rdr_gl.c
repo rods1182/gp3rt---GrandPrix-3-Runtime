@@ -10,6 +10,7 @@
 #include <string.h>
 #include <stdarg.h>
 #include <stddef.h>
+char g_gl_info[300];   /* the card and driver, for the asphalt probe log */
 
 typedef unsigned int GLenum, GLuint, GLbitfield;
 typedef int GLint, GLsizei;
@@ -149,6 +150,18 @@ GLFUNCS
 
 static rdr_gl_host_t g_host;
 static int g_scale = 1;
+#ifndef GL_NO_ERROR
+#define GL_NO_ERROR 0
+#endif
+#ifndef GL_MAX_TEXTURE_SIZE
+#define GL_MAX_TEXTURE_SIZE 0x0D33
+#endif
+#ifndef GL_MAX_VIEWPORT_DIMS
+#define GL_MAX_VIEWPORT_DIMS 0x0D3A
+#endif
+#ifndef GL_MAX_RENDERBUFFER_SIZE
+#define GL_MAX_RENDERBUFFER_SIZE 0x84E8
+#endif
 static int g_aniso = 0, g_force_filter = 0, g_gen_mips = 1;
 static float g_max_aniso = 1.f;
 
@@ -159,7 +172,7 @@ static void glog(const char *fmt, ...) {
 
 /* ------------------------------------------------------------------ */
 struct rtex { GLuint id; int w, h, levels, have_mips, auto_mips; GLint p_mag, p_min, p_ws, p_wt; float p_aniso, p_lod; uint32_t p_border; int p_set; };
-struct rtarget { int w, h, sw, sh; GLuint fbo, color, depth; GLuint fbo_small, color_small; unsigned gen, small_gen; };
+struct rtarget { int w, h, sw, sh, sc; GLuint fbo, color, depth; GLuint fbo_small, color_small; unsigned gen, small_gen; };
 
 static void batch_flush(void);
 static void gl_state_stale(void);
@@ -420,28 +433,52 @@ static rtarget_t *g_target_create(int w, int h, int scale) {
     batch_flush(); gl_state_stale();
     (void)scale;
     rtarget_t *t = calloc(1, sizeof *t);
-    t->w = w; t->h = h; t->sw = w * g_scale; t->sh = h * g_scale;
-    glGenTextures(1, &t->color);
-    glBindTexture(GL_TEXTURE_2D, t->color);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, t->sw, t->sh, 0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-    glGenRenderbuffers(1, &t->depth);
-    glBindRenderbuffer(GL_RENDERBUFFER, t->depth);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, t->sw, t->sh);
-    glGenFramebuffers(1, &t->fbo);
-    glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t->color, 0);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, t->depth);
-    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) glog("GL: incomplete framebuffer %dx%d", t->sw, t->sh);
+    /* internal scale per target, lowered when the scaled size passes what the card takes:
+       3840x2160 at 4x is 15360x8640, an incomplete framebuffer on an RTX 5080 (screen
+       flickering, FlaGamer). The cap is 8192 per side or the card's own limits. */
+    t->w = w; t->h = h; t->sc = g_scale > 0 ? g_scale : 1;
+    {
+        GLint mt = 0, mr = 0, vp[2] = { 0, 0 }; int lim = 8192;
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &mt); glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &mr); glGetIntegerv(GL_MAX_VIEWPORT_DIMS, vp);
+        if (mt > 0 && mt < lim) lim = mt; if (mr > 0 && mr < lim) lim = mr;
+        if (vp[0] > 0 && vp[0] < lim) lim = vp[0]; if (vp[1] > 0 && vp[1] < lim) lim = vp[1];
+        { const char *e = getenv("GP3_GL_MAXSIDE"); if (e && atoi(e) >= 256 && atoi(e) < lim) lim = atoi(e); }   /* test: a smaller card limit */
+        while (t->sc > 1 && (w * t->sc > lim || h * t->sc > lim)) t->sc--;
+        if (t->sc != g_scale) glog("GL: internal scale %dx -> %dx for %dx%d (largest side the card takes: %d)", g_scale, t->sc, w, h, lim);
+    }
+    /* and if the card still refuses the size (incomplete framebuffer, out of memory), one step less */
+    for (;;) {
+        t->sw = w * t->sc; t->sh = h * t->sc;
+        for (int e = 0; e < 16 && glGetError() != GL_NO_ERROR; e++) {}
+        glGenTextures(1, &t->color);
+        glBindTexture(GL_TEXTURE_2D, t->color);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, t->sw, t->sh, 0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+        glGenRenderbuffers(1, &t->depth);
+        glBindRenderbuffer(GL_RENDERBUFFER, t->depth);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, t->sw, t->sh);
+        glGenFramebuffers(1, &t->fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t->color, 0);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, t->depth);
+        int bad = glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE || glGetError() != GL_NO_ERROR;
+        if (!bad) break;
+        glog("GL: incomplete framebuffer %dx%d%s", t->sw, t->sh, t->sc > 1 ? ", trying a smaller internal scale" : "");
+        if (t->sc <= 1) break;
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glDeleteFramebuffers(1, &t->fbo); glDeleteRenderbuffers(1, &t->depth); glDeleteTextures(1, &t->color);
+        t->fbo = t->depth = t->color = 0;
+        t->sc--;
+    }
     glViewport(0, 0, t->sw, t->sh);
     glDisable(GL_SCISSOR_TEST);
     glClearColor(0, 0, 0, 1); glClearDepth(1.0); glDepthMask(1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    if (g_scale > 1) {
+    if (t->sc > 1) {
         glGenTextures(1, &t->color_small);
         glBindTexture(GL_TEXTURE_2D, t->color_small);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
@@ -507,7 +544,7 @@ static void upload_staging(const uint32_t *argb, int pitch_px, int w, int h) {
 static void g_target_upload(rtarget_t *t, const uint32_t *argb, int pitch_px, int x, int y, int w, int h) {
     batch_flush(); gl_state_stale();
     t->gen++;
-    if (g_scale == 1) {
+    if (t->sc == 1) {
         glBindTexture(GL_TEXTURE_2D, t->color);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
         glPixelStorei(GL_UNPACK_ROW_LENGTH, pitch_px);
@@ -524,7 +561,7 @@ static void g_target_upload(rtarget_t *t, const uint32_t *argb, int pitch_px, in
     (void)u1; (void)v1;
     glUseProgram(g_quad_prog);
     glUniform4f(g_quad_u_uvrect, 0, 0, (float)w / g_upload_w, (float)h / g_upload_h);
-    quad(g_upload_tex, (float)x * g_scale, (float)y * g_scale, (float)(x + w) * g_scale, (float)(y + h) * g_scale, t->sw, t->sh, 0, 0, 0);
+    quad(g_upload_tex, (float)x * t->sc, (float)y * t->sc, (float)(x + w) * t->sc, (float)(y + h) * t->sc, t->sw, t->sh, 0, 0, 0);
     glUniform4f(g_quad_u_uvrect, 0, 0, 1, 1);
 }
 static void g_target_download(rtarget_t *t, uint32_t *argb, int pitch_px, int y0, int n) {
@@ -533,7 +570,7 @@ static void g_target_download(rtarget_t *t, uint32_t *argb, int pitch_px, int y0
     if (y0 < 0) y0 = 0;
     if (y0 + n > t->h) n = t->h - y0;
     if (n <= 0) return;
-    if (g_scale > 1) {
+    if (t->sc > 1) {
         if (t->small_gen != t->gen + 1) {
             /* one downscale of the whole target serves every read until something is drawn again */
             glBindFramebuffer(GL_READ_FRAMEBUFFER, t->fbo);
@@ -572,7 +609,7 @@ static void g_clear(rtarget_t *t, const int *rects, int n, int color, uint32_t a
         }
         if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0; if (x1 > t->w) x1 = t->w; if (y1 > t->h) y1 = t->h;
         if (x1 <= x0 || y1 <= y0) continue;
-        glScissor(x0 * g_scale, y0 * g_scale, (x1 - x0) * g_scale, (y1 - y0) * g_scale);
+        glScissor(x0 * t->sc, y0 * t->sc, (x1 - x0) * t->sc, (y1 - y0) * t->sc);
         glClear(m);
     }
     glDisable(GL_SCISSOR_TEST);
@@ -593,7 +630,7 @@ static GLint wrap_mode(int a) { return a == 2 ? GL_MIRRORED_REPEAT : a == 3 ? GL
 #define IBO_BYTES (4 << 20)
 static struct {
     int valid;
-    GLuint fbo, prog, tex[2]; int vp[4]; int sc_on, sc[4];
+    GLuint fbo, prog, tex[2]; int vp[4]; int sc_on, sc[4], sc_k;
     int zt, zf, zm, po; float pov; int bl, bs, bd; int cu, cf;
 } gs;
 static size_t g_vbo_off, g_ibo_off;
@@ -609,9 +646,10 @@ static void apply_state(rtarget_t *t, const rstate_t *s) {
     if (gs.vp[2] != t->sw || gs.vp[3] != t->sh) { glViewport(0, 0, t->sw, t->sh); gs.vp[2] = t->sw; gs.vp[3] = t->sh; }
     int scon = s->vw && s->vh;
     if (scon != gs.sc_on) { if (scon) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST); gs.sc_on = scon; }
-    if (scon && (gs.sc[0] != s->vx || gs.sc[1] != s->vy || gs.sc[2] != s->vw || gs.sc[3] != s->vh)) {
-        glScissor(s->vx * g_scale, s->vy * g_scale, s->vw * g_scale, s->vh * g_scale);
-        gs.sc[0] = s->vx; gs.sc[1] = s->vy; gs.sc[2] = s->vw; gs.sc[3] = s->vh;
+    /* sc_k: the targets' internal scale can differ (lowered for big ones), so it is part of the cache */
+    if (scon && (gs.sc[0] != s->vx || gs.sc[1] != s->vy || gs.sc[2] != s->vw || gs.sc[3] != s->vh || gs.sc_k != t->sc)) {
+        glScissor(s->vx * t->sc, s->vy * t->sc, s->vw * t->sc, s->vh * t->sc);
+        gs.sc[0] = s->vx; gs.sc[1] = s->vy; gs.sc[2] = s->vw; gs.sc[3] = s->vh; gs.sc_k = t->sc;
     }
     pkey_t k; memset(&k, 0, sizeof k);
     k.nst = (uint8_t)s->nstages; k.flat = (uint8_t)s->flat; k.spec = (uint8_t)s->specular; k.ckey = (uint8_t)s->ckey;
@@ -804,7 +842,7 @@ static void g_blit_q(rtarget_t *t, int dx, int dy, int dw, int dh, const uint32_
         glDisable(GL_SCISSOR_TEST);
         glUseProgram(g_quad_prog);
         glUniform4f(g_quad_u_uvrect, 0, 0, (float)sw / g_upload_w, (float)sh / g_upload_h);
-        quad(g_upload_tex, (float)dx * g_scale, (float)dy * g_scale, (float)(dx + dw) * g_scale, (float)(dy + dh) * g_scale, t->sw, t->sh, 0, keyed, 0);
+        quad(g_upload_tex, (float)dx * t->sc, (float)dy * t->sc, (float)(dx + dw) * t->sc, (float)(dy + dh) * t->sc, t->sw, t->sh, 0, keyed, 0);
         glUniform4f(g_quad_u_uvrect, 0, 0, 1, 1);
         return;
     }
@@ -850,14 +888,14 @@ static void blit_now(const qcmd_t *c) {
     glDisable(GL_SCISSOR_TEST);
     glUseProgram(g_quad_prog);
     glUniform4f(g_quad_u_uvrect, 0, (float)c->i0 / g_btex_h, (float)r->sw / g_btex_w, (float)(c->i0 + r->sh) / g_btex_h);
-    quad(g_btex, (float)r->dx * g_scale, (float)r->dy * g_scale, (float)(r->dx + r->dw) * g_scale, (float)(r->dy + r->dh) * g_scale, t->sw, t->sh, 0, c->prim, 0);
+    quad(g_btex, (float)r->dx * t->sc, (float)r->dy * t->sc, (float)(r->dx + r->dw) * t->sc, (float)(r->dy + r->dh) * t->sc, t->sw, t->sh, 0, c->prim, 0);
     glUniform4f(g_quad_u_uvrect, 0, 0, 1, 1);
 }
 
 static GLuint g_copy_tex, g_copy_fbo; static int g_copy_w, g_copy_h;
 static void copy_now(rtarget_t *t, int dx, int dy, int dw, int dh, int sx, int sy, int sw, int sh) {
     gl_state_stale();
-    int S = g_scale;
+    int S = t->sc;
     /* go through a temporary texture: source and destination may overlap */
     if (!g_copy_tex || g_copy_w < sw * S || g_copy_h < sh * S) {
         if (!g_copy_tex) { glGenTextures(1, &g_copy_tex); glGenFramebuffers(1, &g_copy_fbo); }
@@ -881,12 +919,13 @@ static void copy_now(rtarget_t *t, int dx, int dy, int dw, int dh, int sx, int s
 
 static void copy_from_now(rtarget_t *t, int dx, int dy, int dw, int dh, rtarget_t *src, int sx, int sy, int sw, int sh) {
     gl_state_stale();
-    int S = g_scale;
+    int S = t->sc;
     glDisable(GL_SCISSOR_TEST);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, src->fbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, t->fbo);
-    glBlitFramebuffer(sx * S, sy * S, (sx + sw) * S, (sy + sh) * S, dx * S, dy * S, (dx + dw) * S, (dy + dh) * S,
-                      GL_COLOR_BUFFER_BIT, (sw == dw && sh == dh) ? GL_NEAREST : GL_LINEAR);
+    int R = src->sc;
+    glBlitFramebuffer(sx * R, sy * R, (sx + sw) * R, (sy + sh) * R, dx * S, dy * S, (dx + dw) * S, (dy + dh) * S,
+                      GL_COLOR_BUFFER_BIT, (sw == dw && sh == dh && R == S) ? GL_NEAREST : GL_LINEAR);
     glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
 }
 
@@ -929,7 +968,7 @@ static GLuint g_cprog, g_cvao, g_cvbo; static GLint g_cprog_tex;
 static float *g_cv; static size_t g_cvcap;
 static void copy_run(rtarget_t *t, const crect_t *r, uint32_t n) {
     if (n == 1) { copy_now(t, r->dx, r->dy, r->dw, r->dh, r->sx, r->sy, r->sw, r->sh); return; }
-    int S = g_scale, bx0 = r->sx, by0 = r->sy, bx1 = r->sx + r->sw, by1 = r->sy + r->sh;
+    int S = t->sc, bx0 = r->sx, by0 = r->sy, bx1 = r->sx + r->sw, by1 = r->sy + r->sh;
     for (uint32_t i = 1; i < n; i++) {
         if (r[i].sx < bx0) bx0 = r[i].sx; if (r[i].sy < by0) by0 = r[i].sy;
         if (r[i].sx + r[i].sw > bx1) bx1 = r[i].sx + r[i].sw; if (r[i].sy + r[i].sh > by1) by1 = r[i].sy + r[i].sh;
@@ -1030,6 +1069,7 @@ rbackend_t *rdr_gl_init(const rdr_gl_host_t *host, const rdr_gl_options_t *opt) 
     { const char *e = getenv("GP3_BATCHING"); if (e) g_gl_batching = atoi(e) != 0; }
     if (opt) { g_scale = opt->scale > 0 ? opt->scale : 1; g_aniso = opt->anisotropy; g_force_filter = opt->force_linear; g_gen_mips = opt->generate_mipmaps; }
     glog("GL: %s / %s / %s (internal scale %dx, aniso %d)", glGetString(GL_VENDOR), glGetString(GL_RENDERER), glGetString(GL_VERSION), g_scale, g_aniso);
+    { snprintf(g_gl_info, 300, "%s / %s / %s (escala interna pedida %dx)", (const char *)glGetString(GL_VENDOR), (const char *)glGetString(GL_RENDERER), (const char *)glGetString(GL_VERSION), g_scale); }
     if (!g_gl_batching) glog("GL: batching off (each drawing sent at once, as in 1.0.3)");
     GLint ma = 0; glGetIntegerv(0x84FF /*MAX_TEXTURE_MAX_ANISOTROPY*/, &ma); g_max_aniso = ma > 0 ? (float)ma : 1.f; glGetError();
     glGenVertexArrays(1, &g_qvao);

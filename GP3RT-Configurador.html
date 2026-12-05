@@ -101,6 +101,22 @@ details.adv[open] summary::before { content: "▾ "; }
 .status { flex: 1; min-width: 180px; font-size: 13.5px; color: var(--muted); }
 .status.ok { color: var(--ok); } .status.warn { color: var(--warn); }
 pre.preview { margin: 0; padding: 14px 16px; max-height: 340px; overflow: auto; font: 12.5px/1.45 Consolas, "Cascadia Mono", monospace; background: var(--panel2); white-space: pre; }
+.tabs { position: sticky; top: 0; z-index: 5; display: flex; gap: 4px; flex-wrap: wrap; margin: 18px 0 0; padding: 8px 0; background: var(--bg); border-bottom: 1px solid var(--line); }
+.tabs button { border: 0; background: transparent; color: var(--muted); padding: 9px 14px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 7px; }
+.tabs button:hover { color: var(--text); background: var(--chip); }
+.tabs button.on { color: #fff; background: var(--accent); }
+.tabs .badge { font-size: 11px; font-weight: 700; border-radius: 99px; padding: 0 7px; background: color-mix(in srgb, var(--warn) 25%, transparent); color: var(--warn); }
+.tabs button.on .badge { background: rgba(255,255,255,.25); color: #fff; }
+.panel { display: none; } .panel.on { display: block; }
+.panel > h2:first-child { margin-top: 18px; }
+.level { margin-top: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 14px; }
+.level .pill { font-weight: 800; padding: 4px 12px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel2); display: inline-flex; gap: 7px; align-items: center; }
+.preset .now { margin-left: auto; font-size: 11px; font-weight: 700; color: var(--accent2); text-transform: uppercase; letter-spacing: .06em; }
+.row.dis .tog, .row.dis .seg, .row.dis .slider { opacity: .35; pointer-events: none; }
+.row.dis .name, .row.dis .help { opacity: .55; }
+.row .need { display: none; margin-top: 6px; font-size: 12.5px; color: var(--warn); }
+.row.dis .need { display: block; }
+.sub2 { font-size: 12px; font-weight: 700; color: var(--muted); padding: 10px 16px 0; text-transform: uppercase; letter-spacing: .08em; }
 footer { color: var(--muted); font-size: 12.5px; text-align: center; margin-top: 30px; }
 </style>
 </head>
@@ -130,35 +146,52 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; margin-top:
   </div>
   <p class="note" data-t="howto"></p>
 
-  <h2 data-t="h_presets"></h2>
-  <div class="presets" id="presets"></div>
+  <nav class="tabs" id="tabs"></nav>
 
-  <h2 data-t="h_video"></h2>
-  <div class="card" id="c_video"></div>
+  <section class="panel" data-tab="start">
+    <h2 data-t="h_presets"></h2>
+    <div class="presets" id="presets"></div>
+    <div class="level" id="level"></div>
+  </section>
 
-  <h2 data-t="h_wide"></h2>
-  <div class="card" id="c_wide"></div>
+  <section class="panel" data-tab="image">
+    <h2 data-t="h_video"></h2>
+    <div class="card" id="c_video"></div>
+    <h2 data-t="h_screen"></h2>
+    <div class="card" id="c_screen"></div>
+  </section>
 
-  <h2 data-t="h_screen"></h2>
-  <div class="card" id="c_screen"></div>
+  <section class="panel" data-tab="wide">
+    <h2 data-t="h_wide"></h2>
+    <div class="card" id="c_wide"></div>
+  </section>
 
-  <h2 data-t="h_rain"></h2>
-  <div class="card" id="c_rain"></div>
+  <section class="panel" data-tab="game">
+    <h2 data-t="h_game"></h2>
+    <div class="card" id="c_game"></div>
+    <h2 data-t="h_fix"></h2>
+    <div class="card" id="c_fix"></div>
+    <h2 data-t="h_rain"></h2>
+    <div class="card" id="c_rain"></div>
+  </section>
 
-  <h2 data-t="h_game"></h2>
-  <div class="card" id="c_game"></div>
+  <section class="panel" data-tab="replay">
+    <h2 data-t="h_replay113"></h2>
+    <div class="card" id="c_replay"></div>
+    <h2 data-t="h_replay2k"></h2>
+    <div class="card" id="c_replay2k"></div>
+  </section>
 
-  <h2 data-t="h_fix"></h2>
-  <div class="card" id="c_fix"></div>
-
-  <h2 data-t="h_replay"></h2>
-  <div class="card" id="c_replay"></div>
-
-  <h2 data-t="h_adv"></h2>
-  <div class="card"><details class="adv"><summary data-t="adv_sum"></summary><div id="c_adv"></div></details></div>
-
-  <h2 data-t="h_preview"></h2>
-  <div class="card"><details class="adv"><summary data-t="prev_sum"></summary><pre class="preview" id="preview"></pre></details></div>
+  <section class="panel" data-tab="adv">
+    <h2 data-t="h_adv"></h2>
+    <p class="note" data-t="adv_sum"></p>
+    <div class="card" id="c_adv"></div>
+    <h2 data-t="h_diag"></h2>
+    <p class="note" data-t="diag_sum"></p>
+    <div class="card" id="c_diag"></div>
+    <h2 data-t="h_preview"></h2>
+    <div class="card"><pre class="preview" id="preview"></pre></div>
+  </section>
 
   <footer data-t="footer"></footer>
 </main>
@@ -174,7 +207,9 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; margin-top:
 
 <script>
 "use strict";
-const DEFAULT_INI = "﻿; GP3RT 1.2.1 - configuração do renderizador nativo do Grand Prix 3\n; Apague linhas ou o arquivo inteiro para usar os valores padrão.\n; Explicação completa no LEIAME.txt (português) / README_EN.txt (English).\n\n[video]\n; fullscreen = tela cheia sem bordas (não troca a resolução do monitor)\n; window     = janela comum\nmode=fullscreen\n; tamanho da área da imagem no modo \"window\" (ela não muda de tamanho entre menu\n; e corrida; a imagem se encaixa dentro). auto = 80% da tela, na proporção do\n; monitor; ou um tamanho fixo, ex.: window_size=1280x720\nwindow_size=auto\n; opengl (recomendado) ou software (fallback, lento em altas resoluções)\nrenderer=opengl\n; placa de vídeo, em PCs/notebooks com duas (Intel/AMD integrada + NVIDIA/AMD dedicada):\n; auto       = usa a dedicada (respeita o que você escolheu nas Configurações do Windows)\n; dedicated  = sempre a dedicada;  integrated = sempre a integrada;  system = não mexe\ngpu=auto\n; resolução interna do 3D: auto = 4x na placa dedicada, 2x na integrada;\n; ou 1 = original, 2 = 2x (supersampling), 3, 4\ninternal_scale=auto\n; 1 = filtragem bilinear nas texturas mesmo quando o jogo pede \"point\"\nforce_filtering=1\n; filtragem anisotrópica: auto (16x na dedicada, 8x na integrada), 0, 2, 4, 8, 16\nanisotropy=auto\n; 1 = sincroniza com o monitor (recomendado; evita tearing e mantém o ritmo)\nvsync=1\n; keep = mantém proporção 4:3/5:4 com faixas pretas; stretch = estica\naspect=keep\n; opacidade do spray de água e da fumaça, em % (100 = original do GP3).\n; Na chuva, perto das câmeras de TV, o spray original vira uma parede cinza.\nspray_opacity=60\n; 1 = esmaece nuvens de spray que passam coladas na câmera (maiores que a tela)\nspray_near_fade=1\n\n; --- Widescreen ---\n; Resolução widescreen. Ela SUBSTITUI a opção 1280x1024 no menu de gráficos do\n; jogo (escolha \"1280x1024\" no menu e o jogo roda nesta resolução).\n; -1 = usa a resolução da sua área de trabalho (ex.: 1920x1080)\n;  0 = desligado (menu original)\n; ou um tamanho fixo, ex.: wide_width=1920 / wide_height=1080 (ou 2560x1080...)\nwide_width=-1\nwide_height=-1\n; 1 = campo de visão \"Hor+\": em telas largas a imagem ganha mais área dos\n; lados (como seria uma TV widescreen), sem esticar e sem cortar em cima e\n; embaixo. Em 4:3 e 5:4 nada muda. 0 = comportamento original do GP3\n; (em tela larga ele corta o topo e a base da imagem).\nhor_plus=1\n; ajuste fino do campo de visão em %: 100 = padrão; 110 = mais aberto;\n; 90 = mais fechado (zoom). Vale para todas as câmeras.\nfov_percent=100\n\n[game]\n; 1 = cria uma unidade de CD virtual apontando para a pasta do jogo\n;     (dispensa CD, ISO ou montagem; drives ópticos reais ficam ocultos ao jogo)\nvirtual_cd=1\n; 1 = permite o DirectPlay (multiplayer em rede). 0 evita o atraso/erro na abertura\ndirectplay=0\n; 1 = GP3 1.13: protege a leitura dos arquivos de texto (ldata\\*.str), que são\n;     menores do que o 1.13 espera. Sem isso o jogo fecha antes do menu no\n;     \"Modo Debug\" do GPxPatch (necessário para várias pistas da comunidade)\nstr_guard=1\n; 1 = aumenta o limite de geometria por quadro do jogo (2999 -> 16000) e corrige\n;     o fechamento em pistas pesadas com câmera de TV afastada e muitos carros\n;     (carros só com as rodas, polígonos cinza e depois o jogo fecha)\nedge_fix=1\n; 1 = GP3 2000: corrige o fechamento do jogo em corridas longas (som 3D;\n;     \"exception ... gp3_2000.exe+0x13d49b\" no gp3rt.log)\nsound_lock_fix=1\n; ---- replay ----\n; 1 = GP3 1.13: teclas do replay como no GP3 2000 (F1..F9), com fotos da corrida\n;     a cada segundo para voltar e avançar rápido (precisa do GP3Replay.dll para\n;     valer a corrida inteira); Shift+F1 vai para a largada, Shift+F2 para o\n;     ponto em que a corrida parou\nreplay_keys=1\n; 1 = mostra a legenda das teclas embaixo da tela no replay (F9 mostra/esconde)\nreplay_legend=1\n; 1 = GP3 1.13: spray e fumaça certos depois de recuar o replay\nreplay_fx_fix=1\n; 1 = GP3 2000: replay de até 2 horas (o jogo para em 1h30)\nreplay_2h=1\n; 1 = carrega o GP3Replay.dll (replay da corrida inteira no GP3 1.13) se ele\n;     estiver na pasta do jogo\ngp3replay=1\n\n[advanced]\n; leitura preguiçosa do back buffer por proteção de página (muito mais rápido)\nlazy_readback=1\n; carros, sombras e spray desenhados numa camada composta pela placa de vídeo,\n; sem ler a imagem de volta (grande ganho de desempenho). 0 = modo antigo\noverlay_locks=1\n; -1 = automático: sem truques de exceção quando há um depurador ligado ao jogo\n; (o GPxPatch abre o GP3 como depurador). 1 = sempre, 0 = nunca\nexception_free=-1\n\n; 1 = ao sair, desliga o OpenGL e encerra o processo direto (evita o Gp3.exe\n;     ficar preso em segundo plano com placas NVIDIA)\nfast_exit=1\n; 1 = ao abrir, fecha um Gp3.exe antigo que tenha ficado preso de uma\n;     execução anterior (ele seguraria teclado/mouse)\nclose_leftover_instances=1\n; 0 = devolve todos os núcleos do processador ao jogo se o GPxPatch (opção\n;     CPU) o prender em um só - ESSENCIAL com placas de vídeo dedicadas.\n; 1 = mantém a escolha do GPxPatch\nkeep_cpu_affinity=0\n; 1 = em tela cheia a janela fica 1 pixel maior que o monitor (invisível),\n;     para o driver NVIDIA não usar o modo \"exclusivo\" (Alt+Tab e Alt+Enter)\navoid_exclusive_fullscreen=1\n\n[debug]\n; 0 = só erros, 1 = informações, 2 = detalhado. Saída em gp3rt.log\nlog_level=1\ntrace_d3d=0\n; 1 = Ctrl+F11 (ou Ctrl+Print Screen) salva o diagnóstico do quadro em\n;     screens\\frame_NNNNN (mande essa pasta ao relatar defeitos gráficos)\nframe_dump=1\n";
+const CFG_VERSION = "1.2.2";
+const LOCAL = window.GP3RT_LOCAL || null;   /* opened by GP3RT-Configurador.exe: reads and saves in its folder */
+const DEFAULT_INI = "﻿; GP3RT 1.2.2 - configuração do renderizador nativo do Grand Prix 3\n; Apague linhas ou o arquivo inteiro para usar os valores padrão.\n; Explicação completa no LEIAME.txt (português) / README_EN.txt (English).\n\n[video]\n; fullscreen = tela cheia sem bordas (não troca a resolução do monitor)\n; window     = janela comum\nmode=fullscreen\n; tamanho da área da imagem no modo \"window\" (ela não muda de tamanho entre menu\n; e corrida; a imagem se encaixa dentro). auto = 80% da tela, na proporção do\n; monitor; ou um tamanho fixo, ex.: window_size=1280x720\nwindow_size=auto\n; opengl (recomendado) ou software (fallback, lento em altas resoluções)\nrenderer=opengl\n; placa de vídeo, em PCs/notebooks com duas (Intel/AMD integrada + NVIDIA/AMD dedicada):\n; auto       = usa a dedicada (respeita o que você escolheu nas Configurações do Windows)\n; dedicated  = sempre a dedicada;  integrated = sempre a integrada;  system = não mexe\ngpu=auto\n; resolução interna do 3D: auto = 4x na placa dedicada, 2x na integrada;\n; ou 1 = original, 2 = 2x (supersampling), 3, 4\ninternal_scale=auto\n; 1 = filtragem bilinear nas texturas mesmo quando o jogo pede \"point\"\nforce_filtering=1\n; filtragem anisotrópica: auto (16x na dedicada, 8x na integrada), 0, 2, 4, 8, 16\nanisotropy=auto\n; 1 = sincroniza com o monitor (recomendado; evita tearing e mantém o ritmo)\nvsync=1\n; keep = mantém proporção 4:3/5:4 com faixas pretas; stretch = estica\naspect=keep\n; opacidade do spray de água e da fumaça, em % (100 = original do GP3).\n; Na chuva, perto das câmeras de TV, o spray original vira uma parede cinza.\nspray_opacity=60\n; 1 = esmaece nuvens de spray que passam coladas na câmera (maiores que a tela)\nspray_near_fade=1\n\n; --- Widescreen ---\n; Resolução widescreen. Ela SUBSTITUI a opção 1280x1024 no menu de gráficos do\n; jogo (escolha \"1280x1024\" no menu e o jogo roda nesta resolução).\n; -1 = usa a resolução da sua área de trabalho (ex.: 1920x1080)\n;  0 = desligado (menu original)\n; ou um tamanho fixo, ex.: wide_width=1920 / wide_height=1080 (ou 2560x1080...)\nwide_width=-1\nwide_height=-1\n; 1 = resoluções com mais de 1200 linhas (2560x1440, 3840x2160): o GP3RT\n; aumenta na memória a tabela de linhas da tela do jogo (sem ela o jogo fecha\n; ao entrar na pista). 0 = essas resoluções baixam para 1080 linhas.\ntall_res_fix=1\n; 1 = campo de visão \"Hor+\": em telas largas a imagem ganha mais área dos\n; lados (como seria uma TV widescreen), sem esticar e sem cortar em cima e\n; embaixo. Em 4:3 e 5:4 nada muda. 0 = comportamento original do GP3\n; (em tela larga ele corta o topo e a base da imagem).\nhor_plus=1\n; ajuste fino do campo de visão em %: 100 = padrão; 110 = mais aberto;\n; 90 = mais fechado (zoom). Vale para todas as câmeras.\nfov_percent=100\n\n[game]\n; 1 = cria uma unidade de CD virtual apontando para a pasta do jogo\n;     (dispensa CD, ISO ou montagem; drives ópticos reais ficam ocultos ao jogo)\nvirtual_cd=1\n; 1 = permite o DirectPlay (multiplayer em rede). 0 evita o atraso/erro na abertura\ndirectplay=0\n; 1 = GP3 1.13: protege a leitura dos arquivos de texto (ldata\\*.str), que são\n;     menores do que o 1.13 espera. Sem isso o jogo fecha antes do menu no\n;     \"Modo Debug\" do GPxPatch (necessário para várias pistas da comunidade)\nstr_guard=1\n; 1 = aumenta o limite de geometria por quadro do jogo (2999 -> 16000) e corrige\n;     o fechamento em pistas pesadas com câmera de TV afastada e muitos carros\n;     (carros só com as rodas, polígonos cinza e depois o jogo fecha)\nedge_fix=1\n; 1 = GP3 2000: corrige o fechamento do jogo em corridas longas (som 3D;\n;     \"exception ... gp3_2000.exe+0x13d49b\" no gp3rt.log)\nsound_lock_fix=1\n; ---- replay ----\n; 1 = GP3 1.13: teclas do replay como no GP3 2000 (F1..F9), com fotos da corrida\n;     a cada segundo para voltar e avançar rápido (precisa do GP3Replay.dll para\n;     valer a corrida inteira); Shift+F1 vai para a largada, Shift+F2 para o\n;     ponto em que a corrida parou\nreplay_keys=1\n;     (só vale com gp3replay=1; com ele desligado o replay é o padrão do GP3)\n; 1 = mostra a legenda das teclas embaixo da tela no replay (F9 mostra/esconde)\nreplay_legend=1\n; 1 = GP3 1.13: spray e fumaça certos depois de recuar o replay\nreplay_fx_fix=1\n; 1 = GP3 2000: replay de até 2 horas (o jogo para em 1h30)\nreplay_2h=1\n; 1 = carrega o GP3Replay.dll (replay da corrida inteira no GP3 1.13) se ele\n;     estiver na pasta do jogo\ngp3replay=1\n\n[advanced]\n; leitura preguiçosa do back buffer por proteção de página (muito mais rápido)\nlazy_readback=1\n; carros, sombras e spray desenhados numa camada composta pela placa de vídeo,\n; sem ler a imagem de volta (grande ganho de desempenho). 0 = modo antigo\noverlay_locks=1\n; -1 = automático: sem truques de exceção quando há um depurador ligado ao jogo\n; (o GPxPatch abre o GP3 como depurador). 1 = sempre, 0 = nunca\nexception_free=-1\n\n; 1 = ao sair, desliga o OpenGL e encerra o processo direto (evita o Gp3.exe\n;     ficar preso em segundo plano com placas NVIDIA)\nfast_exit=1\n; 1 = ao abrir, fecha um Gp3.exe antigo que tenha ficado preso de uma\n;     execução anterior (ele seguraria teclado/mouse)\nclose_leftover_instances=1\n; 0 = devolve todos os núcleos do processador ao jogo se o GPxPatch (opção\n;     CPU) o prender em um só - ESSENCIAL com placas de vídeo dedicadas.\n; 1 = mantém a escolha do GPxPatch\nkeep_cpu_affinity=0\n; 1 = em tela cheia a janela fica 1 pixel maior que o monitor (invisível),\n;     para o driver NVIDIA não usar o modo \"exclusivo\" (Alt+Tab e Alt+Enter)\navoid_exclusive_fullscreen=1\n\n[debug]\n; 0 = só erros, 1 = informações, 2 = detalhado. Saída em gp3rt.log\nlog_level=1\ntrace_d3d=0\n; 1 = Ctrl+F11 (ou Ctrl+Print Screen) salva o diagnóstico do quadro em\n;     screens\\frame_NNNNN (mande essa pasta ao relatar defeitos gráficos)\nframe_dump=1\n; 1 = coletor de defeitos gráficos: grava sozinho, enquanto você joga, os defeitos\n;     do asfalto e do reflexo na chuva em gp3rt_coleta (ligue só se pedirem)\nasphalt_probe=0\n";
 
 /* ---------- texts ---------- */
 const T = {
@@ -185,7 +220,10 @@ pt: {
   drop: "…ou arraste para cá o gp3rt.ini (e, se quiser, o gp3rt.log).",
   howto: "Escolha a pasta do jogo (onde estão o Gp3.exe e a ddraw.dll): o configurador lê o gp3rt.ini sozinho e, se houver, o gp3rt.log da última partida. No Chrome e no Edge ele salva direto na pasta e lembra dela da próxima vez. Os comentários do arquivo são mantidos.",
   h_presets: "Perfis rápidos", h_video: "Imagem e qualidade", h_wide: "Widescreen", h_screen: "Tela e placa de vídeo",
-  h_rain: "Chuva", h_game: "Jogo", h_fix: "Correções do jogo", h_replay: "Replay", h_adv: "Avançado", h_preview: "Arquivo que será salvo",
+  h_rain: "Chuva", h_game: "Jogo", h_fix: "Correções do jogo", h_replay: "Replay", h_replay113: "Replay do GP3 1.13", h_replay2k: "Replay do GP3 2000",
+  tabs: { start: "Início", image: "Imagem", wide: "Tela larga", game: "Jogo", replay: "Replay", adv: "Avançado" },
+  lvl: "Detalhe em uso:", lvl_custom: "Personalizado", need_gp3replay: "Ligue “Replay da corrida inteira” acima para usar.", need_keys: "Ligue as teclas do replay acima para usar.",
+  p_auto: "Automático", p_auto_d: "O GP3RT escolhe pela placa: 4x e 16x na dedicada, 2x e 8x na integrada.", now: "em uso", h_adv: "Avançado", h_diag: "Diagnóstico", diag_sum: "Para relatar defeitos. Deixe como está e só ligue quando alguém pedir.", h_preview: "Arquivo que será salvo",
   adv_sum: "Opções avançadas e diagnóstico (só mude se souber o que faz)", prev_sum: "Ver o gp3rt.ini",
   footer: "GP3RT — feito por um brasileiro nostálgico, com a ajuda do Claude. Este arquivo funciona sem internet.",
   nofile: "Nenhum arquivo aberto — mostrando o gp3rt.ini padrão. “Salvar” vai baixar um gp3rt.ini para você colocar na pasta do jogo.",
@@ -201,6 +239,9 @@ pt: {
   i_dll: "GP3RT (última partida)", i_game: "Jogo", i_gpu: "Placa de vídeo", i_used: "Usado na última partida", i_snd: "Correção do som (GP3 2000)",
   i_gpu_int: "integrada", i_gpu_ded: "dedicada", i_on: "ativa", i_na: "não se aplica (GP3 1.13)", i_off: "desligada",
   i_none: "Sem gp3rt.log: abra o jogo uma vez para ver aqui o que a DLL detectou.",
+  i_old: v => `o jogo ainda não rodou com a ${v}: abra o jogo uma vez`,
+  howto_local: "Aberto pelo GP3RT-Configurador.exe: ele lê e salva o gp3rt.ini direto na pasta do jogo, sem perguntar nada. Quando terminar, é só fechar esta aba.",
+  st_err_local: "Não foi possível salvar o gp3rt.ini na pasta do jogo (ele está aberto em outro programa ou a pasta é protegida).",
   tip_int: g => `A última partida rodou na placa integrada (${g}). O perfil “Leve” costuma ser o melhor equilíbrio nela.`,
   tip_ded: g => `A última partida rodou numa placa dedicada (${g}). Ela aguenta o perfil “Qualidade máxima”.`,
   tip_btn: "Aplicar perfil",
@@ -221,6 +262,8 @@ pt: {
   wide_mode: ["Resolução widescreen", "Substitui a opção 1280x1024 do menu de gráficos do jogo.",
     "O GP3 só conhece resoluções 4:3. O GP3RT troca a opção 1280x1024 do menu de gráficos do jogo por esta resolução larga. Escolha “1280x1024” no menu do jogo para usá-la. “Da área de trabalho” usa a resolução atual do Windows (ex.: 1920x1080)."],
   w_desk: "Da área de trabalho", w_off: "Desligado", w_custom: "Personalizada",
+  tall_res_fix: ["Resoluções altas (1440p, 4K)", "Deixe ligado para jogar com mais de 1200 linhas, como 2560x1440 ou 3840x2160.",
+    "O GP3 guarda uma tabela com uma linha para cada linha da tela, com espaço para cerca de 1200. Acima disso o jogo fechava ao entrar na pista. Ligado, o GP3RT troca essa tabela por uma maior (até 4320 linhas) na memória; o Gp3.exe não é alterado. Desligado, resoluções acima de 1200 linhas baixam para 1080 linhas, no mesmo formato. Só age quando a resolução passa de 1200 linhas; vale para o GP3 1.13 e o GP3 2000."],
   hor_plus: ["Campo de visão Hor+", "Em tela larga mostra mais imagem dos lados, sem esticar nem cortar.",
     "Sem Hor+, o GP3 numa tela larga corta o topo e a base da imagem. Com Hor+, a altura da visão fica como no 4:3 e as laterais ganham imagem, como uma TV widescreen."],
   fov_percent: ["Ajuste do campo de visão", "100% = padrão. Mais = mais aberto; menos = mais zoom.",
@@ -250,7 +293,7 @@ pt: {
   gp3replay: ["Replay da corrida inteira (GP3 1.13)", "Carrega o GP3Replay.dll, se ele estiver na pasta do jogo.",
     "O GP3 1.13 só guarda um trecho curto da corrida no replay. O GP3Replay.dll amplia o replay para a corrida inteira (mais de 2 horas), fazendo a mudança na memória quando o jogo abre, sem um executável à parte como o gp3v.exe. Os saves de corrida ficam com uns 13 MB. Não tem efeito no GP3 2000."],
   replay_keys: ["Teclas do replay do GP3 2000 (GP3 1.13)", "F1 a F9 no replay: voltas, play/pausa, câmera lenta, voltar e avançar suaves, quadro a quadro. Shift+F1: largada; Shift+F2: ponto em que a corrida parou.",
-    "Durante a corrida o GP3RT guarda uma foto por segundo (uns 10 KB cada). No replay, F5 e F8 voltam e avançam passando por essas fotos, F1 e F2 pulam de volta em volta, F3 (ou P) pausa, F4 é câmera lenta e F6/F7 andam um quadro. P e depois R abre o replay já no início da volta. Precisa do GP3Replay.dll para valer a corrida inteira."],
+    "Durante a corrida o GP3RT guarda uma foto por segundo (uns 10 KB cada). No replay, F5 e F8 voltam e avançam passando por essas fotos, F1 e F2 pulam de volta em volta, F3 (ou P) pausa, F4 é câmera lenta e F6/F7 andam um quadro. P e depois R abre o replay já no início da volta. Só funciona com o “Replay da corrida inteira” ligado; desligado, o replay é o padrão do GP3."],
   replay_legend: ["Legenda das teclas no replay", "Mostra as teclas F1 a F9 embaixo da tela durante o replay.",
     "A tecla ativa fica destacada em amarelo. F9 mostra ou esconde a legenda durante o replay."],
   replay_fx_fix: ["Spray e fumaça no replay (GP3 1.13)", "O spray da chuva e a fumaça não somem mais depois de recuar o replay.",
@@ -277,6 +320,8 @@ pt: {
     "O gp3rt.log fica na pasta do jogo e é recriado a cada partida. Mande-o ao relatar um problema. O nível 2 gera arquivos grandes; use só quando pedido."],
   frame_dump: ["Diagnóstico Ctrl+F11", "Salva tudo o que foi desenhado num quadro.",
     "Com o defeito na tela, aperte Ctrl+F11: o GP3RT cria a pasta screens\\frame_NNNNN com a lista de tudo que foi desenhado. Compacte e mande essa pasta ao relatar defeitos gráficos."],
+  asphalt_probe: ["Coletor de defeitos gráficos", "Grava sozinho, enquanto você joga, os defeitos de imagem do asfalto e do reflexo na chuva.",
+    "Ligue só se pedirem. Enquanto você joga, o GP3RT registra quando e onde o reflexo da pista aparece sem asfalto por cima, salva os pixels, a lista de desenho, uma foto e uma cópia da memória do jogo na pasta gp3rt_coleta. Compacte e mande essa pasta. Pode deixar o jogo um pouco mais lento; desligue depois."],
 },
 en: {
   title: "Configurator", subtitle: "Set up GP3RT (Grand Prix 3 / GP3 2000) without editing text.",
@@ -285,7 +330,10 @@ en: {
   drop: "…or drop gp3rt.ini here (and gp3rt.log too, if you like).",
   howto: "Pick the game folder (where Gp3.exe and ddraw.dll are): the configurator reads gp3rt.ini by itself and, if present, the gp3rt.log of the last session. In Chrome and Edge it saves straight into the folder and remembers it next time. The file's comments are kept.",
   h_presets: "Quick profiles", h_video: "Picture and quality", h_wide: "Widescreen", h_screen: "Screen and graphics card",
-  h_rain: "Rain", h_game: "Game", h_fix: "Game fixes", h_replay: "Replay", h_adv: "Advanced", h_preview: "File to be saved",
+  h_rain: "Rain", h_game: "Game", h_fix: "Game fixes", h_replay: "Replay", h_replay113: "GP3 1.13 replay", h_replay2k: "GP3 2000 replay",
+  tabs: { start: "Start", image: "Picture", wide: "Widescreen", game: "Game", replay: "Replay", adv: "Advanced" },
+  lvl: "Detail in use:", lvl_custom: "Custom", need_gp3replay: "Turn on “Whole-race replay” above to use it.", need_keys: "Turn on the replay keys above to use it.",
+  p_auto: "Automatic", p_auto_d: "GP3RT picks by card: 4x and 16x on dedicated, 2x and 8x on integrated.", now: "in use", h_adv: "Advanced", h_diag: "Diagnostics", diag_sum: "For reporting problems. Leave as is and turn on only when asked.", h_preview: "File to be saved",
   adv_sum: "Advanced options and diagnostics (change only if you know what they do)", prev_sum: "Show gp3rt.ini",
   footer: "GP3RT — made by a nostalgic Brazilian, with help from Claude. This file works offline.",
   nofile: "No file opened — showing the default gp3rt.ini. “Save” will download a gp3rt.ini for you to put in the game folder.",
@@ -301,6 +349,9 @@ en: {
   i_dll: "GP3RT (last session)", i_game: "Game", i_gpu: "Graphics card", i_used: "Used last session", i_snd: "Sound fix (GP3 2000)",
   i_gpu_int: "integrated", i_gpu_ded: "dedicated", i_on: "active", i_na: "not needed (GP3 1.13)", i_off: "off",
   i_none: "No gp3rt.log: start the game once to see here what the DLL detected.",
+  i_old: v => `the game has not run with ${v} yet: start it once`,
+  howto_local: "Opened by GP3RT-Configurador.exe: it reads and saves gp3rt.ini straight in the game folder, without asking. When you are done, just close this tab.",
+  st_err_local: "Could not save gp3rt.ini in the game folder (it is open in another program or the folder is protected).",
   tip_int: g => `The last session ran on integrated graphics (${g}). The “Light” profile is usually the best balance there.`,
   tip_ded: g => `The last session ran on a dedicated graphics card (${g}). It can take the “Maximum quality” profile.`,
   tip_btn: "Apply profile",
@@ -321,6 +372,8 @@ en: {
   wide_mode: ["Widescreen resolution", "Replaces the 1280x1024 option in the game's graphics menu.",
     "GP3 only knows 4:3 resolutions. GP3RT replaces the 1280x1024 option in the game's graphics menu with this wide resolution. Pick “1280x1024” in the game menu to use it. “Desktop” uses the current Windows resolution (e.g. 1920x1080)."],
   w_desk: "Desktop", w_off: "Off", w_custom: "Custom",
+  tall_res_fix: ["Tall resolutions (1440p, 4K)", "Keep on to play with more than 1200 lines, like 2560x1440 or 3840x2160.",
+    "GP3 keeps a table with one entry per screen line, with room for about 1200. Above that the game closed when entering the track. On, GP3RT swaps that table for a bigger one (up to 4320 lines) in memory; Gp3.exe is not changed. Off, resolutions over 1200 lines are lowered to 1080 lines, same shape. It only acts above 1200 lines; GP3 1.13 and GP3 2000."],
   hor_plus: ["Hor+ field of view", "On wide screens shows more at the sides, no stretching or cropping.",
     "Without Hor+, GP3 on a wide screen crops the top and bottom of the picture. With Hor+ the vertical view stays as in 4:3 and the sides gain picture, like a widescreen TV."],
   fov_percent: ["Field of view tweak", "100% = default. More = wider; less = more zoom.",
@@ -350,7 +403,7 @@ en: {
   gp3replay: ["Whole-race replay (GP3 1.13)", "Loads GP3Replay.dll when it is in the game folder.",
     "GP3 1.13 keeps only a short part of the race in the replay. GP3Replay.dll enlarges the replay to the whole race (over 2 hours), changing it in memory when the game starts, with no separate executable like gp3v.exe. Race saves are about 13 MB. No effect on GP3 2000."],
   replay_keys: ["GP3 2000 replay keys (GP3 1.13)", "F1 to F9 in the replay: laps, play/pause, slow motion, smooth rewind and fast forward, frame by frame. Shift+F1: start of the race; Shift+F2: where the race stopped.",
-    "During the race GP3RT keeps a snapshot every second (about 10 KB each). In the replay F5 and F8 rewind and fast forward through them, F1 and F2 jump lap by lap, F3 (or P) pauses, F4 is slow motion and F6/F7 move one frame. P then R opens the replay at the start of the lap. Needs GP3Replay.dll for the whole race."],
+    "During the race GP3RT keeps a snapshot every second (about 10 KB each). In the replay F5 and F8 rewind and fast forward through them, F1 and F2 jump lap by lap, F3 (or P) pauses, F4 is slow motion and F6/F7 move one frame. P then R opens the replay at the start of the lap. Works only with “Whole-race replay” on; when it is off, the replay is GP3's standard one."],
   replay_legend: ["Replay key legend", "Shows the F1 to F9 keys at the bottom of the screen in the replay.",
     "The active key is highlighted in yellow. F9 shows or hides the legend during the replay."],
   replay_fx_fix: ["Spray and smoke in the replay (GP3 1.13)", "Rain spray and smoke no longer disappear after rewinding the replay.",
@@ -377,6 +430,8 @@ en: {
     "gp3rt.log is in the game folder and is recreated every session. Send it when reporting a problem. Level 2 makes large files; use it only when asked."],
   frame_dump: ["Ctrl+F11 diagnostics", "Saves everything drawn in a frame.",
     "With the glitch on screen, press Ctrl+F11: GP3RT creates the folder screens\\frame_NNNNN listing everything drawn. Zip and send that folder when reporting graphics glitches."],
+  asphalt_probe: ["Graphics glitch collector", "Records by itself, while you play, track surface and rain reflection glitches.",
+    "Turn on only when asked. While you play, GP3RT records when and where the track reflection shows without asphalt over it, and saves the pixels, the draw list, a screenshot and a copy of the game's memory in the gp3rt_coleta folder. Zip and send that folder. It may slow the game a little; turn it off afterwards."],
 }};
 let LANG = (navigator.language || "pt").toLowerCase().startsWith("pt") ? "pt" : "en";
 try { const l = localStorage.getItem("gp3rt-lang"); if (l === "pt" || l === "en") LANG = l; } catch (e) {}
@@ -429,10 +484,10 @@ const text = () => lines.join("\r\n");
 
 /* ---------- controls ---------- */
 const ctl = [];
-function row(card, sec, key, labelKey, control, def, recommended) {
+function row(card, sec, key, labelKey, control, def, recommended, dep) {
   const r = document.createElement("div"); r.className = "row";
   const l = document.createElement("div");
-  l.innerHTML = `<div class="lbl"><span class="name"></span><span class="rec" style="display:none"></span><button class="chg" type="button" style="display:none"></button></div><div class="help"></div><details class="more"><summary></summary><p></p></details><div class="key">${esc(key)}</div>`;
+  l.innerHTML = `<div class="lbl"><span class="name"></span><span class="rec" style="display:none"></span><button class="chg" type="button" style="display:none"></button></div><div class="help"></div><details class="more"><summary></summary><p></p></details><div class="need"></div><div class="key">${esc(key)}</div>`;
   const chg = l.querySelector(".chg"), rec = l.querySelector(".rec");
   chg.onclick = () => { if (Array.isArray(sec)) for (const [s, k] of sec) set(s, k, defOf(s, k, "")); else set(sec, key, defOf(sec, key, def)); renderAll(); };
   const lt = () => {
@@ -443,6 +498,8 @@ function row(card, sec, key, labelKey, control, def, recommended) {
     const changed = Array.isArray(sec) ? sec.some(([s, k]) => get(s, k, "") !== defOf(s, k, "")) : String(get(sec, key, def)).toLowerCase() !== String(defOf(sec, key, def)).toLowerCase();
     chg.style.display = changed ? "" : "none"; chg.textContent = t("changed"); chg.title = t("changed_t");
     rec.style.display = recommended ? "" : "none"; rec.textContent = t("rec");
+    const off = dep ? !dep.ok() : false;
+    r.classList.toggle("dis", off); l.querySelector(".need").textContent = dep ? t(dep.msg) : "";
   };
   lt(); r.append(l, control.el); document.getElementById(card).append(r);
   ctl.push({ render: () => { lt(); control.render(); } });
@@ -514,6 +571,7 @@ function build() {
   row("c_video", "video", "vsync", "vsync", tog("video", "vsync", "1"), "1", true);
 
   row("c_wide", [["video", "wide_width"], ["video", "wide_height"]], "wide_width / wide_height", "wide_mode", wideCtl(), "-1");
+  row("c_wide", "video", "tall_res_fix", "tall_res_fix", tog("video", "tall_res_fix", "1"), "1", true);
   row("c_wide", "video", "hor_plus", "hor_plus", tog("video", "hor_plus", "1"), "1", true);
   row("c_wide", "video", "fov_percent", "fov_percent", slider("video", "fov_percent", 100, 70, 140, 1, "%"), "100");
 
@@ -533,11 +591,14 @@ function build() {
   row("c_fix", "game", "edge_fix", "edge_fix", tog("game", "edge_fix", "1"), "1", true);
   row("c_fix", "game", "str_guard", "str_guard", tog("game", "str_guard", "1"), "1", true);
 
+  const on = k => () => get("game", k, "1") !== "0";
+  const needR = { ok: on("gp3replay"), msg: "need_gp3replay" };
+  const needK = { ok: () => on("gp3replay")() && on("replay_keys")(), msg: "need_keys" };
   row("c_replay", "game", "gp3replay", "gp3replay", tog("game", "gp3replay", "1"), "1", true);
-  row("c_replay", "game", "replay_keys", "replay_keys", tog("game", "replay_keys", "1"), "1", true);
-  row("c_replay", "game", "replay_legend", "replay_legend", tog("game", "replay_legend", "1"), "1", true);
+  row("c_replay", "game", "replay_keys", "replay_keys", tog("game", "replay_keys", "1"), "1", true, needR);
+  row("c_replay", "game", "replay_legend", "replay_legend", tog("game", "replay_legend", "1"), "1", true, needK);
   row("c_replay", "game", "replay_fx_fix", "replay_fx_fix", tog("game", "replay_fx_fix", "1"), "1", true);
-  row("c_replay", "game", "replay_2h", "replay_2h", tog("game", "replay_2h", "1"), "1", true);
+  row("c_replay2k", "game", "replay_2h", "replay_2h", tog("game", "replay_2h", "1"), "1", true);
 
   row("c_adv", "advanced", "keep_cpu_affinity", "keep_cpu_affinity", tog("advanced", "keep_cpu_affinity", "0"), "0");
   row("c_adv", "advanced", "overlay_locks", "overlay_locks", tog("advanced", "overlay_locks", "1"), "1");
@@ -546,11 +607,13 @@ function build() {
   row("c_adv", "advanced", "fast_exit", "fast_exit", tog("advanced", "fast_exit", "1"), "1");
   row("c_adv", "advanced", "close_leftover_instances", "close_leftover_instances", tog("advanced", "close_leftover_instances", "1"), "1");
   row("c_adv", "advanced", "avoid_exclusive_fullscreen", "avoid_exclusive_fullscreen", tog("advanced", "avoid_exclusive_fullscreen", "1"), "1");
-  row("c_adv", "debug", "log_level", "log_level", seg("debug", "log_level", [["0", "0"], ["1", "1"], ["2", "2"]], "1"), "1");
-  row("c_adv", "debug", "frame_dump", "frame_dump", tog("debug", "frame_dump", "1"), "1");
+  row("c_diag", "debug", "log_level", "log_level", seg("debug", "log_level", [["0", "0"], ["1", "1"], ["2", "2"]], "1"), "1");
+  row("c_diag", "debug", "frame_dump", "frame_dump", tog("debug", "frame_dump", "1"), "1");
+  row("c_diag", "debug", "asphalt_probe", "asphalt_probe", tog("debug", "asphalt_probe", "0"), "0");
 }
 
 const PRESETS = [
+  ["p_auto", "#4ea1ff", { internal_scale: "auto", anisotropy: "auto", force_filtering: 1 }],
   ["p_max", "#e10600", { internal_scale: 4, anisotropy: 16, force_filtering: 1 }],
   ["p_bal", "#f5a524", { internal_scale: 3, anisotropy: 16, force_filtering: 1 }],
   ["p_light", "#2fbf71", { internal_scale: 2, anisotropy: 8, force_filtering: 1 }],
@@ -561,6 +624,30 @@ function applyPreset(k) {
   for (const [key, v] of Object.entries(p[2])) set("video", key, v);
   renderAll(); status(t("st_preset")(t(k)), "warn");
 }
+function curPreset() { return PRESETS.find(([, , vals]) => Object.entries(vals).every(([key, v]) => String(get("video", key, "")).toLowerCase() === String(v))); }
+function renderLevel() {
+  const el = document.getElementById("level"), p = curPreset();
+  const desc = `${get("video", "internal_scale", "auto")} · aniso ${get("video", "anisotropy", "auto")} · ${LANG === "pt" ? "suavizar" : "smooth"} ${get("video", "force_filtering", "1") === "0" ? t("off").toLowerCase() : t("on").toLowerCase()}`;
+  el.innerHTML = `<span></span><span class="pill"><span class="dot"></span><b></b></span><span class="note" style="margin:0"></span>`;
+  el.children[0].textContent = t("lvl");
+  el.querySelector(".dot").style.background = p ? p[1] : "var(--warn)";
+  el.querySelector("b").textContent = p ? t(p[0]) : t("lvl_custom");
+  el.children[2].textContent = desc;
+}
+let TAB = "start";
+try { const s = localStorage.getItem("gp3rt-tab"); if (s && T.pt.tabs[s]) TAB = s; } catch (e) {}
+function renderTabs() {
+  const nav = document.getElementById("tabs"); nav.innerHTML = "";
+  const L = t("tabs"), p = curPreset();
+  for (const k of Object.keys(L)) {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = L[k];
+    if (k === "image") { const g = document.createElement("span"); g.className = "badge"; g.textContent = p ? t(p[0]) : t("lvl_custom"); b.append(g); }
+    if (k === TAB) b.className = "on";
+    b.onclick = () => { TAB = k; try { localStorage.setItem("gp3rt-tab", k); } catch (e) {} renderTabs(); };
+    nav.append(b);
+  }
+  for (const sec of document.querySelectorAll(".panel")) sec.classList.toggle("on", sec.dataset.tab === TAB);
+}
 function renderPresets() {
   const box = document.getElementById("presets"); box.innerHTML = "";
   for (const [k, c, vals] of PRESETS) {
@@ -568,6 +655,7 @@ function renderPresets() {
     if (Object.entries(vals).every(([key, v]) => String(get("video", key, "")).toLowerCase() === String(v))) b.classList.add("cur");
     b.innerHTML = `<div class="pt"><span class="dot" style="background:${c}"></span></div><div class="pd"></div>`;
     b.querySelector(".pt").append(t(k)); b.querySelector(".pd").textContent = t(k + "_d");
+    if (b.classList.contains("cur")) { const n = document.createElement("span"); n.className = "now"; n.textContent = t("now"); b.querySelector(".pt").append(n); }
     b.onclick = () => applyPreset(k);
     box.append(b);
   }
@@ -584,6 +672,12 @@ function parseLog(s) {
   r.snd = /sound lock fix: on/.test(s) ? "on" : /sound lock fix: code differs/.test(s) ? "differs" : null;
   return r;
 }
+function verLess(a, b) {
+  const p = v => String(v).split(/[^0-9]+/).filter(Boolean).map(Number);
+  const x = p(a), y = p(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d < 0; }
+  return false;
+}
 function renderInfo() {
   const box = document.getElementById("info"), tip = document.getElementById("tip");
   box.innerHTML = ""; tip.classList.remove("show");
@@ -591,7 +685,7 @@ function renderInfo() {
   const add = (k, v, cls) => { const d = document.createElement("div"); d.className = "chipinfo " + (cls || ""); d.innerHTML = `<div class="k"></div><div class="v"></div>`; d.querySelector(".k").textContent = k; d.querySelector(".v").textContent = v; box.append(d); };
   if (!logInfo) { add("gp3rt.log", t("i_none")); return; }
   const L = logInfo;
-  if (L.ver) add(t("i_dll"), L.ver);
+  if (L.ver) { const old = verLess(L.ver, CFG_VERSION); add(t("i_dll"), old ? `${L.ver} · ${t("i_old")(CFG_VERSION)}` : L.ver, old ? "warn" : ""); }
   if (L.game) add(t("i_game"), L.game);
   if (L.gpu) add(t("i_gpu"), L.gpu + " (" + (L.integrated ? t("i_gpu_int") : t("i_gpu_ded")) + ")");
   if (L.scale) add(t("i_used"), `${L.scale}x · aniso ${L.aniso}x`);
@@ -621,10 +715,15 @@ function renderTexts() {
   const fi = document.getElementById("fileinfo");
   if (dirName) fi.innerHTML = t("opened_dir")(esc(dirName), "gp3rt.ini") + (iniMissing ? "<br>" + esc(t("noini")) : "");
   else fi.innerHTML = fileName ? t("opened")(esc(fileName)) : esc(t("nofile"));
+  if (LOCAL) {
+    for (const id of ["openDir", "openFile", "drop", "reopen"]) document.getElementById(id).style.display = "none";
+    document.querySelector('p.note[data-t="howto"]').textContent = t("howto_local");
+    return;
+  }
   const ro = document.getElementById("reopen");
   if (savedDir && !dirHandle) { ro.style.display = ""; ro.textContent = t("reopen")(savedDir.name); } else ro.style.display = "none";
 }
-function renderAll() { renderTexts(); renderPresets(); for (const c of ctl) c.render(); renderInfo(); updatePreview(); }
+function renderAll() { renderTexts(); renderTabs(); renderPresets(); renderLevel(); for (const c of ctl) c.render(); renderInfo(); updatePreview(); }
 function setLang(l) { LANG = l; try { localStorage.setItem("gp3rt-lang", l); } catch (e) {} renderAll(); status(dirty ? t("st_dirty") : t("st_clean"), dirty ? "warn" : ""); }
 
 /* ---------- remembering the game folder (Chrome / Edge) ---------- */
@@ -714,7 +813,23 @@ function download() {
   a.href = URL.createObjectURL(new Blob(["﻿" + text()], { type: "text/plain" }));
   a.download = "gp3rt.ini"; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
+async function saveLocal() {
+  try {
+    const r = await fetch("/api/ini?k=" + encodeURIComponent(LOCAL.key), { method: "POST", headers: { "X-GP3RT": "1", "Content-Type": "text/plain; charset=utf-8" }, body: "\ufeff" + text() });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.why || "save");
+    dirty = false; iniMissing = false; renderAll(); status(t("st_saved")(dirName + "\\gp3rt.ini"), "ok");
+  } catch (e) { status(t("st_err_local"), "warn"); }
+}
+async function readLocal() {
+  const r = await fetch("/api/files?k=" + encodeURIComponent(LOCAL.key));
+  const j = await r.json();
+  logInfo = j.log ? parseLog(j.log) : null;
+  opened(j.ini, "gp3rt.ini", j.dir || LOCAL.dir);
+  if (!j.exe) status(t("st_noexe"), "warn");
+}
 async function save() {
+  if (LOCAL) return saveLocal();
   try {
     if (dirHandle && !fileHandle) fileHandle = await dirHandle.getFileHandle("gp3rt.ini", { create: true });
     if (fileHandle && fileHandle.createWritable) {
@@ -739,8 +854,14 @@ build();
 renderAll();
 status(t("st_clean"));
 /* the folder chosen last time: opened at once if the browser still allows it, otherwise one click */
+if (LOCAL) {
+  readLocal().catch(() => {});
+  const k = "?k=" + encodeURIComponent(LOCAL.key);
+  setInterval(() => { fetch("/api/ping" + k).catch(() => {}); }, 5000);
+  window.addEventListener("pagehide", () => { try { navigator.sendBeacon("/api/bye" + k, ""); } catch (e) {} });
+}
 (async () => {
-  if (!canDir) return;
+  if (!canDir || LOCAL) return;
   const h = await idbGet("dir"); if (!h) return;
   savedDir = h;
   try { if (await h.queryPermission({ mode: "readwrite" }) === "granted") { await readDir(h); return; } } catch (e) {}

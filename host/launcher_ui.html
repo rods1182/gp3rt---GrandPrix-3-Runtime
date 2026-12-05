@@ -534,6 +534,7 @@ const TABS = [
     group("Widescreen", [
       N(R,"video","wide_width",-1,"Largura","-1 = do monitor; 0 = desligado. Escolha 1280x1024 no menu do jogo.",{min:-1,max:7680}),
       N(R,"video","wide_height",-1,"Altura",null,{min:-1,max:4320}),
+      B(R,"video","tall_res_fix",1,"Resoluções altas (1440p, 4K)","Mais de 1200 linhas: aumenta a tabela de linhas do jogo. Desligado: baixa para 1080."),
       B(R,"video","hor_plus",1,"Campo de visão Hor+","Mais imagem dos lados, sem esticar."),
       N(R,"video","fov_percent",100,"Ajuste do campo de visão",null,{min:50,max:200,unit:"%"}),
     ]),
@@ -542,7 +543,7 @@ const TABS = [
       B(R,"game","sound3d",1,"Som 3D (DirectSound3D)","Usado pelo GP3 2000 e pelo GPxSound."),
     ]),
     group("Replay", [
-      B(R,"game","replay_keys",1,"Teclas do replay do GP3 2000 (GP3 1.13)","F1 a F9 no replay: voltas, pausa, câmera lenta, voltar e avançar. Shift+F1: largada; Shift+F2: fim."),
+      B(R,"game","replay_keys",1,"Teclas do replay do GP3 2000 (GP3 1.13)","F1 a F9 no replay (só com o replay da corrida inteira ligado). Shift+F1: largada; Shift+F2: fim."),
       B(R,"game","replay_legend",1,"Legenda das teclas no replay","Mostra F1 a F9 embaixo da tela."),
       B(R,"game","replay_fx_fix",1,"Spray e fumaça no replay (GP3 1.13)","Não somem mais depois de voltar o replay."),
       B(R,"game","gp3replay",1,"Replay da corrida inteira (GP3 1.13)","Carrega o GP3Replay.dll quando ele está na pasta do jogo."),
@@ -1482,7 +1483,7 @@ const EN = {
 "Widescreen":"Widescreen","Largura":"Width","-1 = do monitor; 0 = desligado. Escolha 1280x1024 no menu do jogo.":"-1 = the monitor's; 0 = off. Pick 1280x1024 in the game's menu.","Altura":"Height",
 "Campo de visão Hor+":"Hor+ field of view","Mais imagem dos lados, sem esticar.":"More picture at the sides, without stretching.","Ajuste do campo de visão":"Field of view adjustment",
 "Teclado numérico":"Numeric keypad","Segue o NumLock (como no Windows)":"Follows NumLock (like Windows)","Sempre Home/End/PgUp/PgDn":"Always Home/End/PgUp/PgDn","Sempre números":"Always numbers",
-"Som 3D (DirectSound3D)":"3D sound (DirectSound3D)","Usado pelo GP3 2000 e pelo GPxSound.":"Used by GP3 2000 and GPxSound.","Teclas do replay do GP3 2000 (GP3 1.13)":"GP3 2000 replay keys (GP3 1.13)","F1 a F9 no replay: voltas, pausa, câmera lenta, voltar e avançar. Shift+F1: largada; Shift+F2: fim.":"F1 to F9 in the replay: laps, pause, slow motion, rewind and fast forward. Shift+F1: start; Shift+F2: end.","Legenda das teclas no replay":"Replay key legend","Mostra F1 a F9 embaixo da tela.":"Shows F1 to F9 at the bottom of the screen.","Spray e fumaça no replay (GP3 1.13)":"Spray and smoke in the replay (GP3 1.13)","Não somem mais depois de voltar o replay.":"No longer disappear after rewinding the replay.","Replay da corrida inteira (GP3 1.13)":"Whole-race replay (GP3 1.13)","Carrega o GP3Replay.dll quando ele está na pasta do jogo.":"Loads GP3Replay.dll when it is in the game folder.","Replay de 2 horas (GP3 2000)":"2-hour replay (GP3 2000)","Length of replay até 2:00:00.":"Length of replay up to 2:00:00.",
+"Som 3D (DirectSound3D)":"3D sound (DirectSound3D)","Usado pelo GP3 2000 e pelo GPxSound.":"Used by GP3 2000 and GPxSound.","Resoluções altas (1440p, 4K)":"Tall resolutions (1440p, 4K)","Mais de 1200 linhas: aumenta a tabela de linhas do jogo. Desligado: baixa para 1080.":"Over 1200 lines: enlarges the game's line table. Off: drops to 1080.","Teclas do replay do GP3 2000 (GP3 1.13)":"GP3 2000 replay keys (GP3 1.13)","F1 a F9 no replay (só com o replay da corrida inteira ligado). Shift+F1: largada; Shift+F2: fim.":"F1 to F9 in the replay: laps, pause, slow motion, rewind and fast forward. Shift+F1: start; Shift+F2: end.","Legenda das teclas no replay":"Replay key legend","Mostra F1 a F9 embaixo da tela.":"Shows F1 to F9 at the bottom of the screen.","Spray e fumaça no replay (GP3 1.13)":"Spray and smoke in the replay (GP3 1.13)","Não somem mais depois de voltar o replay.":"No longer disappear after rewinding the replay.","Replay da corrida inteira (GP3 1.13)":"Whole-race replay (GP3 1.13)","Carrega o GP3Replay.dll quando ele está na pasta do jogo.":"Loads GP3Replay.dll when it is in the game folder.","Replay de 2 horas (GP3 2000)":"2-hour replay (GP3 2000)","Length of replay até 2:00:00.":"Length of replay up to 2:00:00.",
 "Austrália":"Australia","Brasil":"Brazil","Argentina":"Argentina","San Marino":"San Marino","Espanha":"Spain","Mônaco":"Monaco","Canadá":"Canada","França":"France","Grã-Bretanha":"Great Britain","Áustria":"Austria","Alemanha":"Germany","Hungria":"Hungary","Bélgica":"Belgium","Itália":"Italy","Luxemburgo":"Luxembourg","Japão":"Japan","Europa":"Europe","EUA":"USA","Malásia":"Malaysia",
 "Salvar como novo…":"Save as new…","Nome do novo conjunto de pistas (ex.: temporada1998):":"Name of the new track set (e.g. season1998):",
 "Já existe um conjunto com esse nome.":"A track set with that name already exists.","Conjunto “{0}” criado. As mudanças agora vão para ele.":"Track set “{0}” created. Changes now go to it.",
