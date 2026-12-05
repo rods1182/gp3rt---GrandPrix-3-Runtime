@@ -28,7 +28,7 @@ Resolutions over 1200 lines (2560x1440, 3840x2160) work with tall_res_fix=1 (on 
 
 ## Configuration
 
-Put GP3RT-Configurador.exe in the game folder and double-click it: the configurator opens in the browser with that folder's gp3rt.ini and last gp3rt.log loaded, and Save writes straight there. It serves only this computer (127.0.0.1) and closes about 30 seconds after the tab is closed. Being unsigned, Windows may warn the first time. The HTML configurator does the same after you pick the game folder (Chrome and Edge save in place; other browsers download the INI for you to copy). Restart the game after edits. With gp3replay=0 the replay keys and legend are off and the replay is GP3's own.
+Open GP3RT-Configurador.html in the browser and pick the game folder: it reads gp3rt.ini and the last gp3rt.log. Chrome and Edge save in place and remember the folder (next time, just click "Allow"); other browsers download the INI for you to copy. Restart the game after edits. With gp3replay=0 the replay keys and legend are off and the replay is GP3's own.
 
 Common options: renderer=opengl (or software fallback), mode=fullscreen/window, internal_scale=auto or 1–4, gpu=auto/dedicated/integrated/system, aspect=keep/stretch, spray_opacity=60, vsync=1. See the commented INI and Portuguese configuration reference for all distributed values.
 
