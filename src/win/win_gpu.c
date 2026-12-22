@@ -73,6 +73,8 @@ void gpu_prefer(const char *ini) {
 }
 
 /* called with the GL context current, before the renderer is created */
+int g_fr51_integrated_ok;
+void gp3_frame_rate_lock(int lock);
 void gpu_after_context(void *(*getproc)(const char *), int *scale, int *aniso) {
     typedef const char *(WINAPI *gs_t)(unsigned);
     gs_t gs = (gs_t)getproc("glGetString");
@@ -85,6 +87,11 @@ void gpu_after_context(void *(*getproc)(const char *), int *scale, int *aniso) {
         WARN("gpu: a dedicated GPU exists but the game is on the integrated one. Restart the game once (the preference is applied at "
              "startup); if it persists, set Gp3.exe to 'High performance' in Windows Settings > System > Display > Graphics, "
              "or in the NVIDIA Control Panel (Manage 3D settings > Program settings)");
+    if (!dedicated && !g_fr51_integrated_ok) {
+        gp3_frame_rate_lock(1);
+        LOG("frame rate: no dedicated graphics card - races run at 25.6 frames/sec even if 51.2 is chosen in the menu "
+            "(the processor cannot keep up: stutters at the start, the player's replay goes wrong). frame_rate_51_integrated=1 allows it");
+    }
     if (*scale <= 0) *scale = dedicated ? 4 : 2;
     if (*aniso < 0) *aniso = dedicated ? 16 : 8;
     LOG("gpu: quality %s -> internal scale %dx, anisotropy %dx", dedicated ? "high (dedicated GPU)" : "standard", *scale, *aniso);

@@ -75,6 +75,10 @@ typedef struct rbackend {
     void (*present_argb)(const uint32_t *argb, int w, int h, int pitch_px);
     /* copy a rectangle from another target (stretching allowed) */
     void (*copy_from)(rtarget_t *dst, int dx, int dy, int dw, int dh, rtarget_t *src, int sx, int sy, int sw, int sh);
+    /* optional (NULL: not offered): the whole colour buffer as it was at the previous call for
+     * this target, without waiting for the GPU; returns 1 if argb was filled, 0 if there was none.
+     * Every call also starts a new read of the current contents for the next call. */
+    int (*target_read_async)(rtarget_t *t, uint32_t *argb, int pitch_px);
 } rbackend_t;
 
 extern rbackend_t *g_rdr;

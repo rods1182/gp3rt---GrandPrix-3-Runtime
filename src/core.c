@@ -582,6 +582,30 @@ int main(int argc, char **argv) {
     gp3_fix_sound_lock();
     if (!getenv("GP3_NO_FXFIX")) gp3_fix_replay_effects();
     if (!getenv("GP3_NO_REPLAY2H")) gp3_replay_2h();
+    if (getenv("GP3_FRAMERATE51")) gp3_frame_rate_51();
+    if (getenv("GP3_CAMLOCK")) { gp3_camlock_install(); if (atoi(getenv("GP3_CAMLOCK")) > 1) gp3_camlock_toggle(); }
+    if (getenv("GP3_AI25")) gp3_ai_half();
+    if (getenv("GP3_FRGUARD")) { gp3_frame_rate_guard(1); if (!strcmp(getenv("GP3_FRGUARD"), "lock")) gp3_frame_rate_lock(1); }
+    if (getenv("GP3RT_PROFILE")) gp3_profile_shapes();
+    if (getenv("GP3_HELMETAI")) gp3_helmet_ai(atoi(getenv("GP3_HELMETAI")));
+    { const char *c = getenv("GP3_CREW_GPU"); if (!c || atoi(c)) gp3_crew_gpu(); }
+    if (getenv("GP3_PITTV")) gp3_pit_tv_cameras();
+    if (!getenv("GP3_NO_WETSAVE")) g_wet_late = 1;
+    if (getenv("GP3_SIM_WETMOVE")) {   /* testing: move the wetness table elsewhere, as GPxPatch's track length option does */
+        extern void gp3_wet_sim_move(void); gp3_wet_sim_move();
+    }
+    if (getenv("GP3_CARLOD")) gp3_car_lod(atoi(getenv("GP3_CARLOD")));
+    if (getenv("GP3_SFX")) {   /* "cars,volume,start ambience,volume" */
+        int c = 6, v = 100, a = 1, av = 100, lb = 0, ps = 0, te = 0, rg = 1000; sscanf(getenv("GP3_SFX"), "%d,%d,%d,%d,%d,%d,%d,%d", &c, &v, &a, &av, &lb, &ps, &te, &rg);
+        extern void gp3sfx_range(int); gp3sfx_range(rg);
+        extern void gp3sfx_extra(int, int); gp3sfx_extra(lb, ps);
+        { int sv = 200, hz = 500, bv = 100; const char *t = getenv("GP3_SFX_TONE"); if (t) sscanf(t, "%d,%d,%d", &sv, &hz, &bv); extern void gp3sfx_tone(int, int); gp3sfx_tone(sv, hz); extern void gp3sfx_beep_volume(int); gp3sfx_beep_volume(bv); }
+        extern void gp3sfx_tunnel(int); gp3sfx_tunnel(te);
+        extern void gp3sfx_init(const char *, int, int, int, int); gp3sfx_init(g_game_dir, c, v, a, av);
+    }
+    { const char *e = getenv("GP3RT_SMOOTH"); int m = e ? (!strcmp(e, "auto") ? -1 : atoi(e)) : 0;
+      if (m == -1 || m > 1) { extern void gp3_smooth_install(int, int, int);
+      gp3_smooth_install(m, !getenv("GP3RT_SMOOTH_REPEAT"), !getenv("GP3RT_SMOOTH_NOHUD")); } }
     { extern void gp3_replay_keys(int legend); if (!getenv("GP3_NO_REPLAYKEYS")) gp3_replay_keys(!getenv("GP3_NO_REPLAYLEGEND")); }
     /* GP3Replay.dll (replay of the whole race, GP3 1.13): the same add-on as on Windows */
     { char hp[1024];
@@ -589,7 +613,10 @@ int main(int argc, char **argv) {
           module_t *vm = pe_load(hp, "GP3Replay.dll", 0);
           uint32_t st = vm ? pe_get_proc(vm, "GP3Replay_Status", 0) : 0;
           static char msg[256]; msg[0] = 0;
-          if (st) ((int (__attribute__((stdcall)) *)(char *, int))(uintptr_t)st)(msg, sizeof msg);
+          if (st && ((int (__attribute__((stdcall)) *)(char *, int))(uintptr_t)st)(msg, sizeof msg) == 0) {
+              uint32_t en = pe_get_proc(vm, "GP3Replay_Enable", 0);
+              if (en) gp3_calib_replay((void *)(uintptr_t)en);
+          }
           LOG("%s", vm ? (st ? msg : "GP3Replay.dll loaded (no status)") : "GP3Replay.dll found but could not be loaded");
       } }
     { extern void rptrace_install(void) __attribute__((weak)); if (rptrace_install) rptrace_install(); }

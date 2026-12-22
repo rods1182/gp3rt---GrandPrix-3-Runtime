@@ -33,9 +33,9 @@
 #include "keys.h"
 
 #ifdef GPXP_MAIN
-#define VERSION "1.2.2"      /* GPxPatch for Linux */
+#define VERSION "1.2.3"      /* GPxPatch for Linux */
 #else
-#define VERSION "1.2.2"
+#define VERSION "1.2.3"
 #endif
 /* ------------------------------------------------------------------ */
 static FILE *g_logf;
@@ -656,9 +656,30 @@ int main(int argc, char **argv) {
     /* replay ([game], same keys as gp3rt.ini on Windows) */
     /* the GP3 2000 replay keys go with the whole-race replay: with gp3replay=0 the replay is GP3's own */
     if (!ini_int("game", "replay_keys", 1) || !ini_int("game", "gp3replay", 1)) setenv("GP3_NO_REPLAYKEYS", "1", 1);
+    if (ini_int("video", "npot_textures", 1)) setenv("GP3_NPOT_TEXTURES", "1", 1);
     if (!ini_int("game", "replay_legend", 1)) setenv("GP3_NO_REPLAYLEGEND", "1", 1);
     if (!ini_int("game", "replay_fx_fix", 1)) setenv("GP3_NO_FXFIX", "1", 1);
     if (!ini_int("game", "replay_2h", 1)) setenv("GP3_NO_REPLAY2H", "1", 1);
+    if (ini_int("game", "frame_rate_51", 0)) { setenv("GP3_FRAMERATE51", "1", 1); if (ini_int("game", "frame_rate_51_ai", 1)) setenv("GP3_AI25", "1", 1); }
+    /* only 25.6 or 51.2 frames/sec (in between the computer drivers go wrong); 51.2 off: 25.6 */
+    setenv("GP3_FRGUARD", ini_int("game", "frame_rate_51", 0) ? "allow" : "lock", 1);
+    if (ini_int("game", "pit_tv_cameras", 0)) setenv("GP3_PITTV", "1", 1);
+    if (!ini_int("game", "wet_track_saves", 1)) setenv("GP3_NO_WETSAVE", "1", 1);
+    if (ini_int("sound", "engines_with_game_3d", 0)) setenv("GP3_SFX_IGNORE3D", "1", 1);
+    { int hl = ini_int("game", "helmet_ai_lean", 400); if (hl != 100) { char b[16]; snprintf(b, sizeof b, "%d", hl); setenv("GP3_HELMETAI", b, 1); } }
+    if (ini_int("game", "camera_lock_key", 1)) setenv("GP3_CAMLOCK", "1", 1);
+    if (ini_int("sound", "extra_cars", 0) > 0 || ini_int("sound", "start_ambience", 0) || ini_int("sound", "start_light_beeps", 0) || ini_int("sound", "pit_siren", 0) || ini_int("sound", "tunnel_echo", 0)) {
+        char b[96]; snprintf(b, sizeof b, "%d,%d,%d,%d,%d,%d,%d,%d", ini_int("sound", "extra_cars", 0), ini_int("sound", "extra_cars_volume", 100),
+                             ini_int("sound", "start_ambience", 0), ini_int("sound", "start_ambience_volume", 100),
+                             ini_int("sound", "start_light_beeps", 0), ini_int("sound", "pit_siren", 0), ini_int("sound", "tunnel_echo", 0), ini_int("sound", "extra_cars_range", 1000));
+        setenv("GP3_SFX", b, 1);
+        snprintf(b, sizeof b, "%d,%d,%d", ini_int("sound", "pit_siren_volume", 200), ini_int("sound", "start_light_tone", 500), ini_int("sound", "start_light_volume", 100));
+        setenv("GP3_SFX_TONE", b, 1);
+    }
+    { char b[16]; snprintf(b, sizeof b, "%d", ini_int("video", "rain_width", 100)); setenv("GP3_RAIN_WIDTH", b, 1);
+      snprintf(b, sizeof b, "%d", ini_int("video", "rain_length", 100)); setenv("GP3_RAIN_LENGTH", b, 1); }
+    if (!ini_int("video", "pit_crew_gpu", 1)) setenv("GP3_CREW_GPU", "0", 1);
+    { int lod = ini_int("game", "car_lod_distance", 100); if (lod != 100) { char b[16]; snprintf(b, sizeof b, "%d", lod); setenv("GP3_CARLOD", b, 1); } }
     if (!ini_int("game", "gp3replay", 1)) setenv("GP3_NO_GP3REPLAY", "1", 1);
     /* graphics glitch collector ([debug] asphalt_probe): results in <game>/gp3rt_coleta */
     static char probe_dir[PATH_MAX + 16];

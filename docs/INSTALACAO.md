@@ -28,7 +28,7 @@ Com o GP3RT, o Debug do GPxPatch deve ficar **ligado**: desligado, o jogo pode f
 
 ## Configurador
 
-Abra `GP3RT-Configurador.html` no navegador, carregue o INI e salve. O acesso direto ao arquivo depende do navegador. Quando houver download do INI, substitua manualmente o arquivo na pasta do jogo. Reinicie o jogo para aplicar as mudanças.
+Abra `GP3RT-config.html` no navegador, carregue o INI e salve. O acesso direto ao arquivo depende do navegador. Quando houver download do INI, substitua manualmente o arquivo na pasta do jogo. Reinicie o jogo para aplicar as mudanças.
 
 ## Desinstalação
 

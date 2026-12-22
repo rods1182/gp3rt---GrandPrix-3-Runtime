@@ -4,6 +4,8 @@
 typedef struct _iobuf FILE;
 CRTIMP FILE *__cdecl fopen(const char *, const char *);
 CRTIMP int __cdecl fclose(FILE *);
+CRTIMP int __cdecl rename(const char *, const char *);
+CRTIMP int __cdecl remove(const char *);
 CRTIMP size_t __cdecl fread(void *, size_t, size_t, FILE *);
 CRTIMP size_t __cdecl fwrite(const void *, size_t, size_t, FILE *);
 CRTIMP int __cdecl fflush(FILE *);

@@ -352,8 +352,13 @@ static void f_present_argb(const uint32_t *p, int w, int h, int pitch) { frame_b
 
 static rbackend_t g_fd = { "framedump", f_tex_create, f_tex_upload, f_tex_destroy, f_target_create, f_target_destroy,
                            f_target_upload, f_target_download, f_clear, f_draw, f_blit, f_copy, f_present, f_present_argb, f_copy_from };
+static int f_target_read_async(rtarget_t *t, uint32_t *p, int pitch) {
+    if (g_recording) fprintf(g_ft, "READASYNC target#%d\n", ((ftgt_t *)t)->id);
+    return g_in->target_read_async ? g_in->target_read_async(T(t), p, pitch) : 0;
+}
 rbackend_t *rdr_framedump_wrap(rbackend_t *inner, const char *dir) {
-    g_in = inner; snprintf(g_base, sizeof g_base, "%s", dir);
+    g_in = inner;
+    g_fd.target_read_async = inner->target_read_async ? f_target_read_async : NULL; snprintf(g_base, sizeof g_base, "%s", dir);
     if (g_asphalt_probe) rt_log(0, "asphalt probe on: results go to %s", g_probe_dir);
     rt_log(1, "frame dump ready: Ctrl+F11 (or Ctrl+Print Screen) saves the next frame's draw list to %s", dir);
     return &g_fd;

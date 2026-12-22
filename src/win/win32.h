@@ -39,6 +39,7 @@ DLLIMP BOOL WINAPI QueryPerformanceFrequency(int64_t *);
 DLLIMP void WINAPI Sleep(DWORD);
 DLLIMP void WINAPI OutputDebugStringA(const char *);
 DLLIMP UINT WINAPI GetPrivateProfileIntA(const char *, const char *, int, const char *);
+DLLIMP BOOL WINAPI WritePrivateProfileStringA(const char *, const char *, const char *, const char *);
 DLLIMP DWORD WINAPI GetPrivateProfileStringA(const char *, const char *, const char *, char *, DWORD, const char *);
 DLLIMP BOOL WINAPI DisableThreadLibraryCalls(HMODULE);
 DLLIMP DWORD WINAPI GetLogicalDrives(void);

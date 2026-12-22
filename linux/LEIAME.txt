@@ -1,4 +1,4 @@
-GP3RT 1.2.2 para Linux
+GP3RT 1.2.3 para Linux
 Grand Prix 3 e Grand Prix 3 2000 nativos no Linux - sem Wine, sem Proton, sem Steam
 ==================================================================================
 
@@ -8,6 +8,14 @@ Este projeto se chamava GP3 Reborn. Agora é a edição para Linux do GP3RT:
 mesmo código, mesmos números de versão e mesmas opções do gp3rt.ini do
 ddraw.dll do Windows, lançados juntos em https://github.com/rods1182/gp3rt---grandprix-3-runtime
 
+
+NOVIDADES DA 1.2.3 (as mesmas do Windows; detalhes no CHANGELOG do projeto):
+51.2 quadros/s sem valores no meio, sons novos feitos com os sons do jogo
+(motores dos carros em volta, bips das luzes, sirene do box, eco nos túneis,
+largada), câmeras de TV no pit lane, pista molhada guardada nos saves com o
+GPxPatch, mecânicos desenhados pela placa de vídeo, cabeça dos pilotos do
+computador tombando nas curvas (400% a 900%), replay com chuva que repete a
+corrida (com GPxPatch). 51.2 continua experimental. Tudo em gp3rt.ini.
 
 1. COMEÇO RÁPIDO
 ----------------
@@ -23,7 +31,7 @@ ddraw.dll do Windows, lançados juntos em https://github.com/rods1182/gp3rt---gr
    marque "Permitir executar o arquivo como um programa". Faça o mesmo com
    "gp3-game" e "GPxPatch".
 4. Opcional: configurações (qualidade da imagem, widescreen, janela, placa
-   de vídeo) - abra o "GP3RT-Configurador.html" no navegador (parte 6).
+   de vídeo) - abra o "GP3RT-config.html" no navegador (parte 6).
 5. Opcional: GPxPatch - leia a parte 2.
 
 
@@ -89,7 +97,7 @@ Observações:
   gp3-game                   roda o Gp3.exe por dentro (o gp3 chama ele)
   GPxPatch                   tela de configuração e lançador do GPxPatch
                              para Linux (o GPxPatch em si: veja a parte 2)
-  GP3RT-Configurador.html  edita o gp3rt.ini no navegador
+  GP3RT-config.html  edita o gp3rt.ini no navegador
   GP3Replay.dll              replay da corrida inteira no GP3 1.13 (opcional)
   gp3rt.ini                  configurações de vídeo e jogo
   instalar-atalho.sh         (opcional) cria os atalhos pelo terminal
@@ -137,7 +145,7 @@ os .exe com o Wine, recuse.
 
 6. CONFIGURAÇÕES (gp3rt.ini)
 ----------------------------
-Abra o GP3RT-Configurador.html no navegador (funciona sem internet):
+Abra o GP3RT-config.html no navegador (funciona sem internet):
 "Abrir a pasta do jogo", escolha a pasta do jogo: ele lê o gp3rt.ini e os
 últimos logs sozinho, mostra a placa de vídeo e o jogo encontrados e
 explica cada opção ("Mais detalhes"). Mude o que quiser, "Salvar". No

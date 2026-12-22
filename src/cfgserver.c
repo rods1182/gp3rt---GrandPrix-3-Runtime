@@ -1,4 +1,4 @@
-/* GP3RT-Configurador.exe: the configurator without choosing the folder.
+/* GP3RT-config.exe: the configurator without choosing the folder.
  *
  * A browser page can't open files next to itself. This small program sits in the game folder,
  * serves the configurator (built in) on 127.0.0.1 and opens it in the default browser; the page
@@ -11,7 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "cfg_html.h"   /* generated: g_cfg_html[], g_cfg_html_len (GP3RT-Configurador.html) */
+#include "cfg_html.h"   /* generated: g_cfg_html[], g_cfg_html_len (GP3RT-config.html) */
 
 #ifdef _WIN32
 typedef unsigned int SOCKET_T;
@@ -49,7 +49,7 @@ __declspec(dllimport) int __cdecl rename(const char *, const char *);
 #define AF_INET_ 2
 #define SOCK_STREAM_ 1
 static unsigned long now_ms(void) { return GetTickCount(); }
-static void say(const char *m) { MessageBoxA(0, m, "GP3RT Configurador", 0x30); }
+static void say(const char *m) { MessageBoxA(0, m, "GP3RT-config", 0x30); }
 static void open_url(const char *u) { CoInitializeEx(0, 0x2 | 0x4); ShellExecuteA(0, "open", u, 0, 0, 1); }
 static int wait_readable(SOCKET_T s, int ms) { fd_set_ f; f.fd_count = 1; f.fd_array[0] = s; struct timeval_ tv = { ms / 1000, (ms % 1000) * 1000 }; return select(0, &f, 0, 0, &tv); }
 static void seed_extra(unsigned *a, unsigned *b) { long long q = 0; QueryPerformanceCounter(&q); *a ^= (unsigned)q ^ (unsigned)(q >> 32); *b ^= GetCurrentProcessId() * 2654435761u; }
@@ -221,7 +221,7 @@ static void handle(SOCKET_T c) {
     if (q) { *q++ = 0; char *k = strstr(q, "k="); if (k) { snprintf(key, sizeof key, "%s", k + 2); char *amp = strchr(key, '&'); if (amp) *amp = 0; } }
     int okkey = !strcmp(key, g_key);
     if (!okkey) {
-        reply(c, 403, "text/plain; charset=utf-8", "Use the GP3RT-Configurador.exe address.\n", 41);
+        reply(c, 403, "text/plain; charset=utf-8", "Use the GP3RT-config.exe address.\n", 34);
     } else if (!strcmp(meth, "GET") && (!strcmp(path, "/") || !strcmp(path, "/index.html"))) {
         g_seen = 1; g_last = now_ms(); serve_page(c);
     } else if (!strcmp(meth, "GET") && !strcmp(path, "/api/files")) {

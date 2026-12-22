@@ -3,6 +3,7 @@
 #include "win32.h"
 #include "../ddraw_int.h"
 #include "win_cfg.h"
+#include "../gamepatch.h"
 
 /* ------------------------------------------------------------------ */
 /* globals expected by the shared code                                  */
@@ -78,6 +79,7 @@ static void cfg_load(void) {
     g_wcfg.software = !strcmp(b, "software");
     g_wcfg.internal_scale = (int)GetPrivateProfileIntA("video", "internal_scale", 0, ini);   /* 0 / "auto": chosen by GPU */
     g_wcfg.filtering = (int)GetPrivateProfileIntA("video", "force_filtering", 1, ini);
+    { extern int g_npot_textures; g_npot_textures = (int)GetPrivateProfileIntA("video", "npot_textures", 1, ini) != 0; }
     GetPrivateProfileStringA("video", "anisotropy", "auto", b, sizeof b, ini);
     g_wcfg.anisotropy = !strcmp(b, "auto") ? -1 : atoi(b);
     g_wcfg.vsync = (int)GetPrivateProfileIntA("video", "vsync", 1, ini);
@@ -88,6 +90,11 @@ static void cfg_load(void) {
     g_wcfg.lazy_readback = (int)GetPrivateProfileIntA("advanced", "lazy_readback", 1, ini);
     { extern int g_overlay_locks; g_overlay_locks = (int)GetPrivateProfileIntA("advanced", "overlay_locks", 1, ini); }
     { extern int g_gl_batching; g_gl_batching = (int)GetPrivateProfileIntA("advanced", "batching", 1, ini); }
+    { int tc = (int)GetPrivateProfileIntA("advanced", "texture_cache_mb", 64, ini);   /* GPU picture cache; GP3_TEXCACHE_MB */
+      if (tc != 64) { static char ev[48]; if (tc < 16 && tc != 0) tc = 16; if (tc > 512) tc = 512; gp3_snprintf(ev, sizeof ev, "GP3_TEXCACHE_MB=%d", tc); _putenv(ev); } }
+    { static char ev1[48], ev2[48];   /* rain drops: GP3_RAIN_WIDTH / GP3_RAIN_LENGTH (d3d.c) */
+      gp3_snprintf(ev1, sizeof ev1, "GP3_RAIN_WIDTH=%d", (int)GetPrivateProfileIntA("video", "rain_width", 100, ini)); _putenv(ev1);
+      gp3_snprintf(ev2, sizeof ev2, "GP3_RAIN_LENGTH=%d", (int)GetPrivateProfileIntA("video", "rain_length", 100, ini)); _putenv(ev2); }
     { extern int g_spray_opacity; int v = (int)GetPrivateProfileIntA("video", "spray_opacity", 100, ini);
       g_spray_opacity = v < 0 ? 0 : v > 100 ? 100 : v;
       extern int g_nofault; DLLIMP BOOL WINAPI IsDebuggerPresent(void);
@@ -185,6 +192,68 @@ static HANDLE WINAPI h_CreateFileA(const char *p, DWORD a, DWORD s, void *sa, DW
 static DWORD WINAPI h_GetFileAttributesA(const char *p) { char b[1200]; return o_GetFileAttributesA(vcd_map(p, b, sizeof b)); }
 static HANDLE WINAPI h_FindFirstFileA(const char *p, void *fd) { char b[1200]; return o_FindFirstFileA(vcd_map(p, b, sizeof b), fd); }
 static BOOL WINAPI h_SetCurrentDirectoryA(const char *p) { char b[1200]; return o_SetCurrentDirectoryA(vcd_map(p, b, sizeof b)); }
+
+
+/* ---- saved games: tell gamepatch.c when one was written or loaded (wet track kept) ----------
+ * A saved race starts with the game's file mark BE A1 3D 85 and a type byte (low 6 bits 5);
+ * replays, controls and names have other types. Reported when the file is closed (the game
+ * opens it without sharing). */
+typedef struct { HANDLE h; int st, nw, nr; char path[600]; } svh_t;   /* st: 1 written save, 2 read save header, 4 loaded */
+static svh_t g_svh[32]; static int g_svh_next;
+static HANDLE (WINAPI *o_CreateFileA_sv)(const char *, DWORD, DWORD, void *, DWORD, DWORD, HANDLE);
+static BOOL (WINAPI *o_WriteFile_sv)(HANDLE, const void *, DWORD, DWORD *, void *);
+static BOOL (WINAPI *o_ReadFile_sv)(HANDLE, void *, DWORD, DWORD *, void *);
+static BOOL (WINAPI *o_CloseHandle_sv)(HANDLE);
+static svh_t *svh_find(HANDLE h) { if (h == 0 || h == (HANDLE)-1) return NULL; for (int i = 0; i < 32; i++) if (g_svh[i].h == h) return &g_svh[i]; return NULL; }
+static int sv_is_save(const void *b, DWORD n) { const uint8_t *p = (const uint8_t *)b; return n >= 8 && p[0] == 0xbe && p[1] == 0xa1 && p[2] == 0x3d && p[3] == 0x85 && (p[4] & 0x3f) == 5; }
+static HANDLE WINAPI h_CreateFileA_sv(const char *p, DWORD a, DWORD s, void *sa, DWORD d, DWORD f, HANDLE t) {
+    HANDLE h = o_CreateFileA_sv(p, a, s, sa, d, f, t);
+    if (h && h != (HANDLE)-1 && p) {
+        svh_t *e = &g_svh[g_svh_next++ & 31];
+        e->h = h; e->st = e->nw = e->nr = 0; gp3_snprintf(e->path, sizeof e->path, "%s", p);
+    }
+    return h;
+}
+static BOOL WINAPI h_WriteFile_sv(HANDLE h, const void *b, DWORD n, DWORD *nw, void *ov) {
+    svh_t *e = svh_find(h);
+    if (e) { if (!e->nw++ && sv_is_save(b, n)) e->st |= 1; }
+    return o_WriteFile_sv(h, b, n, nw, ov);
+}
+static BOOL WINAPI h_ReadFile_sv(HANDLE h, void *b, DWORD n, DWORD *nr, void *ov) {
+    BOOL r = o_ReadFile_sv(h, b, n, nr, ov);
+    svh_t *e = svh_find(h);
+    if (e && r) {
+        if (!e->nr++) { if (nr && sv_is_save(b, *nr)) e->st |= 2; }
+        else if ((e->st & 2) && n >= 4096) e->st |= 4;
+    }
+    return r;
+}
+static BOOL WINAPI h_CloseHandle_sv(HANDLE h) {
+    svh_t *e = svh_find(h); svh_t c; int st = 0;
+    if (e) { c = *e; st = e->st; e->h = 0; }
+    BOOL r = o_CloseHandle_sv(h);
+    if (st & 1) gp3_wet_saved(c.path);
+    if (st & 4) gp3_wet_loaded(c.path);
+    return r;
+}
+static void sv_hooks(void) {
+    HMODULE exe = GetModuleHandleA(0);
+    o_CreateFileA_sv = iat_hook(exe, "kernel32.dll", "CreateFileA", (void *)h_CreateFileA_sv);
+    o_WriteFile_sv = iat_hook(exe, "kernel32.dll", "WriteFile", (void *)h_WriteFile_sv);
+    o_ReadFile_sv = iat_hook(exe, "kernel32.dll", "ReadFile", (void *)h_ReadFile_sv);
+    o_CloseHandle_sv = iat_hook(exe, "kernel32.dll", "CloseHandle", (void *)h_CloseHandle_sv);
+    if (!o_CreateFileA_sv || !o_WriteFile_sv || !o_ReadFile_sv || !o_CloseHandle_sv) {
+        LOG("wet track in saved games: file hooks missing (%d%d%d%d), off", !!o_CreateFileA_sv, !!o_WriteFile_sv, !!o_ReadFile_sv, !!o_CloseHandle_sv);
+        /* put back whatever was hooked */
+        if (o_CreateFileA_sv) iat_hook(exe, "kernel32.dll", "CreateFileA", (void *)o_CreateFileA_sv);
+        if (o_WriteFile_sv) iat_hook(exe, "kernel32.dll", "WriteFile", (void *)o_WriteFile_sv);
+        if (o_ReadFile_sv) iat_hook(exe, "kernel32.dll", "ReadFile", (void *)o_ReadFile_sv);
+        if (o_CloseHandle_sv) iat_hook(exe, "kernel32.dll", "CloseHandle", (void *)o_CloseHandle_sv);
+        return;
+    }
+    g_wet_late = 1;
+}
+
 
 /* ---- DirectPlay ----------------------------------------------------------
  * GP3 instantiates DirectPlay at start-up. On Windows 10/11 DirectPlay is an
@@ -285,6 +354,7 @@ static int g_fast_exit = 1;
 static void WINAPI h_ExitProcess(UINT code) {
     extern void win_gl_shutdown(void);
     LOG("game exiting (code %u): releasing OpenGL and closing", code);
+    { extern void win_sound_shutdown(void); win_sound_shutdown(); }
     win_gl_shutdown();
     if (g_log) fflush(g_log);
     if (g_fast_exit) TerminateProcess(GetCurrentProcess(), code);   /* skips driver DLL teardown that can hang */
@@ -366,6 +436,7 @@ static void (WINAPI *o_ExitProcess2)(UINT);
 static void WINAPI h_ExitProcess2(UINT code) {
     extern void win_describe_addr(uintptr_t, char *, int); char c[300]; win_describe_addr((uintptr_t)__builtin_return_address(0), c, sizeof c);
     LOG("ExitProcess(code %u) called by %s", code, c);
+    { extern void win_sound_shutdown(void); win_sound_shutdown(); }
     o_ExitProcess2(code);
 }
 static void (WINAPI *o_RaiseFailFast)(void *, void *, DWORD);
@@ -432,21 +503,96 @@ static void install_hooks(void) {
     if (GetPrivateProfileIntA("game", "sound_lock_fix", 1, g_ini_path)) gp3_fix_sound_lock();
     if (GetPrivateProfileIntA("game", "replay_fx_fix", 1, g_ini_path)) gp3_fix_replay_effects();
     if (GetPrivateProfileIntA("game", "replay_2h", 1, g_ini_path)) gp3_replay_2h();
+    if (GetPrivateProfileIntA("debug", "profile_shapes", 0, g_ini_path)) gp3_profile_shapes();
+    /* smooth frames: the race keeps the game's own 25.6 steps (computer drivers, physics and replay
+       exactly as the original) and pictures are drawn in between; the 51.2 steps are left out */
+    int smooth_on; { char sm[16]; GetPrivateProfileStringA("video", "smooth_frames", "0", sm, sizeof sm, g_ini_path);
+      int m = !_stricmp(sm, "auto") ? -1 : atoi(sm); smooth_on = m == -1 || m > 1; }
+    if (smooth_on && GetPrivateProfileIntA("game", "frame_rate_51", 0, g_ini_path)) LOG("frame rate: smooth_frames is on - the race steps stay at 25.6 (frame_rate_51 not used)");
+    if (!smooth_on && GetPrivateProfileIntA("game", "frame_rate_51", 0, g_ini_path)) {
+        gp3_frame_rate_51();
+        { extern int g_ai_world25; g_ai_world25 = GetPrivateProfileIntA("game", "frame_rate_51_world", 0, g_ini_path) != 0; }
+        if (GetPrivateProfileIntA("game", "frame_rate_51_ai", 1, g_ini_path)) gp3_ai_half();
+        { extern int g_fr51_integrated_ok; g_fr51_integrated_ok = GetPrivateProfileIntA("game", "frame_rate_51_integrated", 0, g_ini_path);
+          /* TEST: frame_rate_guard=0 leaves the Frame Rate option exactly as chosen (menu or the
+             game's own calibration): no rounding of 28.4..42.7, no 25.6 without a dedicated card */
+          if (GetPrivateProfileIntA("game", "frame_rate_guard", 1, g_ini_path)) gp3_frame_rate_guard(1);
+          else { g_fr51_integrated_ok = 1; LOG("frame rate: guard off (test) - the game runs at the rate chosen in its menu or by its calibration"); } }
+    } else {
+        /* 51.2 not asked for: the races stay at 25.6 or slower, whatever the saved settings say
+           (a Frame Rate of 51.2 or in between can remain in the game's own config from an
+           earlier time, and the menu then shows a number the game has no label for) */
+        gp3_frame_rate_guard(0);
+        LOG("frame rate: frame_rate_51=0 - races at 25.6 frames/sec at most");
+    }
+    { char kn[64]; GetPrivateProfileStringA("game", "camera_lock_key", "1", kn, sizeof kn, g_ini_path);
+      extern int g_camlock_vk, g_camlock_mods; extern int gp3_key_from_name(const char *, int *);
+      int mods = 0, vk = gp3_key_from_name(kn, &mods);
+      if (vk > 0) { g_camlock_vk = vk; g_camlock_mods = mods; gp3_camlock_install(); LOG("camera lock key: \"%s\" (virtual key %02X%s%s%s)", kn, vk, mods & 1 ? " +Ctrl" : "", mods & 2 ? " +Shift" : "", mods & 4 ? " +Alt" : ""); }
+      else if (vk < 0) LOG("camera lock key: \"%s\" not understood, camera lock off", kn); }
+    { int hl = GetPrivateProfileIntA("game", "helmet_ai_lean", 400, g_ini_path); if (hl != 100) gp3_helmet_ai(hl); }
+    if (GetPrivateProfileIntA("video", "pit_crew_gpu", 1, g_ini_path)) gp3_crew_gpu();
+    if (GetPrivateProfileIntA("game", "pit_tv_cameras", 0, g_ini_path)) gp3_pit_tv_cameras();
+    if (GetPrivateProfileIntA("game", "wet_track_saves", 1, g_ini_path) && gp3_addrs()) sv_hooks();
+    { int lod = GetPrivateProfileIntA("game", "car_lod_distance", 100, g_ini_path); if (lod != 100) gp3_car_lod(lod); }
+    { int sc = GetPrivateProfileIntA("sound", "extra_cars", 0, g_ini_path), sa = GetPrivateProfileIntA("sound", "start_ambience", 0, g_ini_path);
+      int lb = GetPrivateProfileIntA("sound", "start_light_beeps", 0, g_ini_path), ps = GetPrivateProfileIntA("sound", "pit_siren", 0, g_ini_path);
+      int te = GetPrivateProfileIntA("sound", "tunnel_echo", 0, g_ini_path);
+      if (sc > 0 || sa || lb || ps || te) {
+          extern void gp3sfx_extra(int, int); gp3sfx_extra(lb, ps);
+          { extern void gp3sfx_beep_volume(int); gp3sfx_beep_volume(GetPrivateProfileIntA("sound", "start_light_volume", 100, g_ini_path)); }
+          { extern void gp3sfx_tone(int, int); gp3sfx_tone(GetPrivateProfileIntA("sound", "pit_siren_volume", 200, g_ini_path), GetPrivateProfileIntA("sound", "start_light_tone", 500, g_ini_path)); }
+          extern void gp3sfx_tunnel(int); gp3sfx_tunnel(te);
+          { extern int g_snd_ignore3d; g_snd_ignore3d = GetPrivateProfileIntA("sound", "engines_with_game_3d", 0, g_ini_path); }
+          { extern int g_snd_surround; g_snd_surround = GetPrivateProfileIntA("sound", "surround_51", 0, g_ini_path); }
+          { extern void gp3sfx_lfe(int); gp3sfx_lfe(GetPrivateProfileIntA("sound", "surround_51_lfe", 100, g_ini_path)); }
+          { extern void gp3sfx_range(int); gp3sfx_range(GetPrivateProfileIntA("sound", "extra_cars_range", 1000, g_ini_path)); }
+          extern void gp3sfx_init(const char *, int, int, int, int); extern void win_sound_install(void);
+          if (GetPrivateProfileIntA("sound", "debug", 0, g_ini_path)) _putenv("GP3_SFX_DEBUG=1");
+          gp3sfx_init(g_game_dir, sc, GetPrivateProfileIntA("sound", "extra_cars_volume", 100, g_ini_path),
+                      sa, GetPrivateProfileIntA("sound", "start_ambience_volume", 100, g_ini_path));
+          win_sound_install();
+      } }
+    if (GetPrivateProfileIntA("video", "interp_frames", 0, g_ini_path)) {
+        _putenv("GP3RT_INTERP=1");
+        if (GetPrivateProfileIntA("video", "interp_dump", 0, g_ini_path)) {   /* test: save in-between pictures */
+            static char ev[1100]; gp3_snprintf(ev, sizeof ev, "%s\\screens", g_game_dir); { extern int plat_mkdir(const char *); plat_mkdir(ev); }
+            gp3_snprintf(ev, sizeof ev, "GP3RT_INTERP_DUMP=%s\\screens", g_game_dir); _putenv(ev);
+        }
+    }
+    { char sm[16]; GetPrivateProfileStringA("video", "smooth_frames", "0", sm, sizeof sm, g_ini_path);
+      int m = !_stricmp(sm, "auto") ? -1 : atoi(sm);
+      if (m == -1 || m > 1) { extern void gp3_smooth_install(int, int, int);
+        if (!GetPrivateProfileIntA("video", "smooth_camera", 1, g_ini_path)) _putenv("GP3RT_SMOOTH_NOCAM=1");
+        gp3_smooth_install(m, 1, 1); } }
     /* the GP3 2000 replay keys and their legend go with the whole-race replay: with gp3replay=0 the
        replay is GP3's own, keys included */
+    /* calibration_pending=1 (the configurator's "Calibrate" button): this start is for GP3's graphics
+       calibration, which plays a saved race of the game's own format that the whole-race replay
+       turns down. GP3Replay.dll is left out this time only; the mark is cleared at once, so the
+       next start is the normal one */
+    int calib_run = GetPrivateProfileIntA("game", "calibration_pending", 0, g_ini_path) != 0;
+    if (calib_run) {
+        WritePrivateProfileStringA("game", "calibration_pending", "0", g_ini_path);
+        LOG("graphics calibration start (calibration_pending=1): GP3Replay.dll not loaded this time; the next start is normal again");
+    }
     { extern void gp3_replay_keys(int legend);
-      int rp = GetPrivateProfileIntA("game", "gp3replay", 1, g_ini_path), rk = GetPrivateProfileIntA("game", "replay_keys", 1, g_ini_path);
+      int rp = !calib_run && GetPrivateProfileIntA("game", "gp3replay", 1, g_ini_path), rk = GetPrivateProfileIntA("game", "replay_keys", 1, g_ini_path);
       if (rp && rk) gp3_replay_keys(GetPrivateProfileIntA("game", "replay_legend", 1, g_ini_path));
       else if (rk) LOG("replay keys: off (gp3replay=0: GP3's own replay)"); }
     /* GP3Replay.dll (replay of the whole race, GP3 1.13): an optional add-on, loaded when it is in the game folder */
-    if (GetPrivateProfileIntA("game", "gp3replay", 1, g_ini_path)) {
+    if (!calib_run && GetPrivateProfileIntA("game", "gp3replay", 1, g_ini_path)) {
         char vp[1100]; gp3_snprintf(vp, sizeof vp, "%s\\GP3Replay.dll", g_game_dir);
         if (GetFileAttributesA(vp) != (DWORD)-1) {
             HMODULE vm = LoadLibraryA(vp);
             typedef int (WINAPI *gvst_t)(char *, int);
             gvst_t st = vm ? (gvst_t)GetProcAddress(vm, "GP3Replay_Status") : 0;
             char msg[256] = "";
-            if (st) st(msg, sizeof msg);
+            /* TEST (off by default): GP3Replay off during the graphics calibration. Switching it in the
+               middle of the game leaves the replay set-up it made at start-up behind: the
+               calibration race does not run (seen 16/12/2026) */
+            if (st && st(msg, sizeof msg) == 0 && GetPrivateProfileIntA("game", "gp3replay_calib_test", 0, g_ini_path))
+                gp3_calib_replay((void *)GetProcAddress(vm, "GP3Replay_Enable"));
             LOG("%s", vm ? (st ? msg : "GP3Replay.dll loaded (no status)") : "GP3Replay.dll found but could not be loaded");
         }
     }

@@ -38,6 +38,20 @@ static int wr(uint32_t a, uint32_t v) {
     return 0;
 }
 
+/* every game word the install writes: its value before (the game's own) and after, so the
+   game's own replay can be put back for a while (the graphics calibration plays a saved race of
+   the old format, bitmaps\gcalib.xxx, that the whole-race replay code turns down) */
+#define NSITES (sizeof gv_patch / sizeof gv_patch[0] + sizeof gv_data_abs / sizeof gv_data_abs[0] + sizeof gv_code_rel / sizeof gv_code_rel[0])
+static uint32_t g_site[NSITES], g_pre[NSITES], g_post[NSITES];
+static unsigned g_nsite; static int g_on;
+static void snap(uint32_t *to) {
+    unsigned i, k = 0;
+    for (i = 0; i < sizeof gv_patch / sizeof gv_patch[0]; i++) g_site[k++] = gv_patch[i][0];
+    for (i = 0; i < sizeof gv_data_abs / sizeof gv_data_abs[0]; i++) g_site[k++] = gv_data_abs[i];
+    for (i = 0; i < sizeof gv_code_rel / sizeof gv_code_rel[0]; i++) g_site[k++] = gv_code_rel[i];
+    g_nsite = k;
+    for (i = 0; i < k; i++) to[i] = rd(g_site[i]);
+}
 static int install(void) {
     unsigned i;
     for (i = 0; i < sizeof gv_check / sizeof gv_check[0]; i++)
@@ -65,6 +79,7 @@ static int install(void) {
     }
     for (i = 0; i < sizeof gv_blob_data / sizeof gv_blob_data[0]; i++)
         *(uint32_t *)(uintptr_t)(c + gv_blob_data[i]) += d - GV_DATA;
+    snap(g_pre);
     for (i = 0; i < sizeof gv_patch / sizeof gv_patch[0]; i++)
         if (wr(gv_patch[i][0], gv_patch[i][2])) { say("FAILED: could not write the game code at ", gv_patch[i][0], ""); return -5; }
     for (i = 0; i < sizeof gv_data_abs / sizeof gv_data_abs[0]; i++)
@@ -73,6 +88,7 @@ static int install(void) {
         uint32_t s = gv_code_rel[i], t = s + 4 + rd(s);
         wr(s, c + (t - GV_CODE) - (s + 4));
     }
+    snap(g_post); g_on = 1;
     say("on - replay of the whole race; buffer at ", d, "");
     return 0;
 }
@@ -85,6 +101,14 @@ __declspec(dllexport) int __stdcall GP3Replay_Status(char *buf, int n) {
         for (const char *s = g_msg; *s && k < n - 1; s++) buf[k++] = *s;
         buf[k] = 0; }
     return g_state;
+}
+/* on = 0: the game's own replay code back (for the graphics calibration); 1: the whole-race replay
+   again. Only between sessions. Returns 1 when something changed. */
+__declspec(dllexport) int __stdcall GP3Replay_Enable(int on) {
+    if (g_state != 0 || !g_nsite || (on != 0) == g_on) return 0;
+    for (unsigned i = 0; i < g_nsite; i++) wr(g_site[i], on ? g_post[i] : g_pre[i]);
+    g_on = on != 0;
+    return 1;
 }
 BOOL WINAPI DllMain(HANDLE h, DWORD reason, void *res) {
     (void)res;

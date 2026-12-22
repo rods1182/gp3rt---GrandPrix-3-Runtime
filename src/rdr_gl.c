@@ -489,7 +489,10 @@ static rtarget_t *g_target_create(int w, int h, int scale) {
     }
     return t;
 }
+static rtarget_t *g_rb_who[2];
 static void g_target_destroy(rtarget_t *t) {
+    if (g_rb_who[0] == t) g_rb_who[0] = NULL;
+    if (g_rb_who[1] == t) g_rb_who[1] = NULL;
     batch_flush(); gl_state_stale();
     glDeleteFramebuffers(1, &t->fbo); glDeleteTextures(1, &t->color); glDeleteRenderbuffers(1, &t->depth);
     if (t->fbo_small) { glDeleteFramebuffers(1, &t->fbo_small); glDeleteTextures(1, &t->color_small); }
@@ -587,6 +590,58 @@ static void g_target_download(rtarget_t *t, uint32_t *argb, int pitch_px, int y0
     glReadPixels(0, y0, t->w, n, GL_BGRA, GL_UNSIGNED_BYTE, argb + (size_t)y0 * pitch_px);
     glPixelStorei(GL_PACK_ROW_LENGTH, 0);
     glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
+}
+/* asynchronous read of a whole target through two pixel-pack buffers: the read started at one
+ * call is mapped at the next, by which time the GPU has long finished it */
+typedef void *(GLAPI *PFN_MAPRANGE)(GLenum, GLintptr, GLsizeiptr, GLbitfield);
+typedef GLboolean (GLAPI *PFN_UNMAP)(GLenum);
+static PFN_MAPRANGE p_glMapBufferRange; static PFN_UNMAP p_glUnmapBuffer;
+static GLuint g_rb_pbo[2]; static size_t g_rb_cap[2]; static int g_rb_w[2], g_rb_h[2], g_rb_last = -1;
+#define GL_PIXEL_PACK_BUFFER_ 0x88EB
+#define GL_MAP_READ_BIT_ 0x0001
+#ifndef GL_STREAM_READ
+#define GL_STREAM_READ 0x88E1
+#endif
+static int g_target_read_async(rtarget_t *t, uint32_t *argb, int pitch_px) {
+    if (!p_glMapBufferRange || !p_glUnmapBuffer) return 0;
+    batch_flush(); gl_state_stale();
+    int got = 0, p = g_rb_last;
+    /* any target of the same size: GP3 flips between two, so the previous picture is in the other one */
+    if (p >= 0 && g_rb_who[p] && g_rb_w[p] == t->w && g_rb_h[p] == t->h) {
+        glBindBuffer(GL_PIXEL_PACK_BUFFER_, g_rb_pbo[p]);
+        const uint32_t *m = (const uint32_t *)p_glMapBufferRange(GL_PIXEL_PACK_BUFFER_, 0, (GLsizeiptr)((size_t)t->w * t->h * 4), GL_MAP_READ_BIT_);
+        if (m) {
+            for (int y = 0; y < t->h; y++) memcpy(argb + (size_t)y * pitch_px, m + (size_t)y * t->w, (size_t)t->w * 4);
+            p_glUnmapBuffer(GL_PIXEL_PACK_BUFFER_);
+            got = 1;
+        }
+        glBindBuffer(GL_PIXEL_PACK_BUFFER_, 0);
+    }
+    /* start the next read */
+    int s = p < 0 ? 0 : p ^ 1;
+    GLuint src = t->fbo;
+    if (t->sc > 1) {
+        if (t->small_gen != t->gen + 1) {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, t->fbo);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, t->fbo_small);
+            glDisable(GL_SCISSOR_TEST);
+            glBlitFramebuffer(0, 0, t->sw, t->sh, 0, 0, t->w, t->h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+            t->small_gen = t->gen + 1;
+        }
+        src = t->fbo_small;
+    }
+    size_t bytes = (size_t)t->w * t->h * 4;
+    if (!g_rb_pbo[s]) glGenBuffers(1, &g_rb_pbo[s]);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER_, g_rb_pbo[s]);
+    if (g_rb_cap[s] != bytes) { glBufferData(GL_PIXEL_PACK_BUFFER_, (GLsizeiptr)bytes, NULL, GL_STREAM_READ); g_rb_cap[s] = bytes; }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, src);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+    glReadPixels(0, 0, t->w, t->h, GL_BGRA, GL_UNSIGNED_BYTE, (void *)0);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER_, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
+    g_rb_who[s] = t; g_rb_w[s] = t->w; g_rb_h[s] = t->h; g_rb_last = s;
+    return got;
 }
 static void g_clear(rtarget_t *t, const int *rects, int n, int color, uint32_t argb, int depth, float z, int vx, int vy, int vw, int vh) {
     batch_flush(); gl_state_stale();
@@ -1057,7 +1112,7 @@ static void g_present_argb(const uint32_t *argb, int w, int h, int pitch_px) {
 
 static rbackend_t g_gl = {
     "opengl", g_tex_create, g_tex_upload, g_tex_destroy, g_target_create, g_target_destroy, g_target_upload,
-    g_target_download, g_clear, g_draw, g_blit, g_copy, g_present, g_present_argb, g_copy_from
+    g_target_download, g_clear, g_draw, g_blit, g_copy, g_present, g_present_argb, g_copy_from, g_target_read_async
 };
 
 rbackend_t *rdr_gl_init(const rdr_gl_host_t *host, const rdr_gl_options_t *opt) {
@@ -1065,6 +1120,8 @@ rbackend_t *rdr_gl_init(const rdr_gl_host_t *host, const rdr_gl_options_t *opt) 
 #define F(ret, name, args) name = (ret (GLAPI *) args)host->getproc(#name); if (!name) { glog("GL: missing %s", #name); return NULL; }
     GLFUNCS
 #undef F
+    p_glMapBufferRange = (PFN_MAPRANGE)host->getproc("glMapBufferRange");
+    p_glUnmapBuffer = (PFN_UNMAP)host->getproc("glUnmapBuffer");
     { const char *e = getenv("GP3_TEX_PBO"); if (e) g_tex_pbo = atoi(e) != 0; }
     { const char *e = getenv("GP3_BATCHING"); if (e) g_gl_batching = atoi(e) != 0; }
     if (opt) { g_scale = opt->scale > 0 ? opt->scale : 1; g_aniso = opt->anisotropy; g_force_filter = opt->force_linear; g_gen_mips = opt->generate_mipmaps; }

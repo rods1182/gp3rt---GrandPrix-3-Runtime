@@ -12,9 +12,31 @@
 #include "win_cfg.h"
 #include "../osdep.h"
 
+extern int g_camlock_vk, g_camlock_mods;
+static int g_camlock_eat_char;
 static HWND g_hwnd;
 static inline int ckp(void *p) { return p != 0; }
 static WNDPROC g_orig_proc;
+/* Smooth frames draw extra pictures with the cars moved part of the way and put the game's data
+   back afterwards. The game's window procedure (keys, mouse) runs on this thread and writes the
+   same data, so it waits (at most 40 ms) while an extra picture is being made: a key press is
+   then never undone. */
+#define INFINITE_WAIT 0xffffffffu
+static volatile int g_gm_used;   /* set once smooth frames take the lock: until then nothing waits */
+static volatile DWORD g_gm_owner; static int g_gm_depth;
+static int gm_acquire(DWORD wait_ms) {
+    DWORD me = GetCurrentThreadId(), t0 = GetTickCount();
+    if (g_gm_owner == me) { g_gm_depth++; return 1; }
+    while (!__sync_bool_compare_and_swap(&g_gm_owner, 0, me)) {
+        if (wait_ms != INFINITE_WAIT && GetTickCount() - t0 > wait_ms) return 0;
+        Sleep(0);
+    }
+    g_gm_depth = 1; return 1;
+}
+static void gm_release(void) { if (--g_gm_depth == 0) { __sync_synchronize(); g_gm_owner = 0; } }
+void plat_gamemem_lock(void) { g_gm_used = 1; gm_acquire(INFINITE_WAIT); }
+void plat_gamemem_unlock(void) { gm_release(); }
+static int gamemem_wait(void) { return g_gm_used ? gm_acquire(40) : 0; }
 static int g_mode_w = 640, g_mode_h = 480, g_mode_bpp = 16;
 static int g_in_layout; static int g_in_sizemove;
 static WRECT g_want;      /* desired window rect (screen) */
@@ -322,7 +344,16 @@ static LRESULT WINAPI sub_proc2(HWND h, UINT m, WPARAM w, LPARAM l) {
     case 0x200: case 0x201: case 0x202: case 0x203: case 0x204: case 0x205: case 0x206: case 0x207: case 0x208: case 0x209:
         l = map_mouse(l);
         break;
-    case 0x100: case 0x101: if ((w >= 0x70 && w <= 0x78) || w == 0xdb || w == 0xdd || w == 'P' || w == 'R') { extern int replayctl_key(int vk, int down); if (replayctl_key((int)w, m == 0x100)) return 0; }
+    case 0x102: if (g_camlock_eat_char) { g_camlock_eat_char = 0; return 0; } break;   /* WM_CHAR of the camera lock key */
+    case 0x100: case 0x101:
+        if (g_camlock_vk && (int)w == g_camlock_vk &&
+            !!(GetAsyncKeyState(0x11) & 0x8000) == !!(g_camlock_mods & 1) && !!(GetAsyncKeyState(0x10) & 0x8000) == !!(g_camlock_mods & 2)) {
+            /* the camera lock key is ours: the game never sees it (in replay it would jump back to the start) */
+            if (m == 0x100 && !(l & (1 << 30))) { extern void gp3_camlock_toggle(void); gp3_camlock_toggle(); }
+            if (m == 0x100) g_camlock_eat_char = 1;
+            return 0;
+        }
+        if ((w >= 0x70 && w <= 0x78) || w == 0xdb || w == 0xdd || w == 'P' || w == 'R') { extern int replayctl_key(int vk, int down); if (replayctl_key((int)w, m == 0x100)) return 0; }
         if (m == 0x100) goto keydown;
         goto keyup;
     case 0x105: keyup: /* WM_KEYUP / WM_SYSKEYUP: Print Screen takes a screenshot; Ctrl+Print Screen also a frame dump */
@@ -343,6 +374,13 @@ static LRESULT WINAPI sub_proc2(HWND h, UINT m, WPARAM w, LPARAM l) {
         break;
     case 0x05: gl_child_fit(); break;   /* WM_SIZE: the OpenGL child follows the client area */
     case 0x14: return 1; /* WM_ERASEBKGND: we paint everything */
+    }
+    {   /* every message the game's window procedure handles waits for an extra picture to finish:
+           see plat_gamemem_lock (keys, mouse, and timers or sound messages that write its data) */
+        int got = gamemem_wait();
+        LRESULT r = CallWindowProcA(g_orig_proc, h, m, w, l);
+        if (got) gm_release();
+        return r;
     }
     return CallWindowProcA(g_orig_proc, h, m, w, l);
 }
@@ -784,3 +822,38 @@ void replayctl_inject_key(int vk, int scancode, int down) {
 
 int plat_key_held(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
 int plat_key_poll(int vk) { if (g_hwnd && GetForegroundWindow() != g_hwnd) return 0; short r = GetAsyncKeyState(vk); return ((r & 0x8000) ? 1 : 0) | ((r & 1) ? 2 : 0); }
+
+/* camera lock key: "1" = the key right of L (';' on US, 'ç' on ABNT2), "0" = off, or a key name as in
+ * GPxPatch's keys.ini (A..Z, 0..9, F1..F24, NP_0..NP_9, INSERT, DELETE, HOME, END, PAGEUP, PAGEDOWN,
+ * TAB, UP, DOWN, LEFT, RIGHT, ; ' , . / [ ] \ - = `), a hex virtual key (0xBA), with CTRL+ SHIFT+ ALT+ */
+int g_camlock_vk, g_camlock_mods;
+int gp3_key_from_name(const char *s, int *mods) {
+    char b[64]; int n = 0; *mods = 0;
+    for (; *s && n < 63; s++) if (*s != ' ' && *s != '\t') b[n++] = (char)((*s >= 'a' && *s <= 'z') ? *s - 32 : *s);
+    b[n] = 0;
+    char *k = b;
+    for (;;) {
+        if (!strncmp(k, "CTRL+", 5)) { *mods |= 1; k += 5; }
+        else if (!strncmp(k, "SHIFT+", 6)) { *mods |= 2; k += 6; }
+        else if (!strncmp(k, "ALT+", 4)) { *mods |= 4; k += 4; }
+        else break;
+    }
+    if (!*k) return -1;
+    if (!strcmp(k, "0") && k == b) return 0;
+    if (!strcmp(k, "1") && k == b) return 0xBA;
+    if (k[0] == '0' && k[1] == 'X') { int v = (int)strtol(k + 2, NULL, 16); return v > 0 && v < 256 ? v : -1; }
+    if (!k[1] && ((k[0] >= 'A' && k[0] <= 'Z') || (k[0] >= '0' && k[0] <= '9'))) return k[0];
+    if (k[0] == 'F' && k[1] >= '1' && k[1] <= '9') { int f = atoi(k + 1); if (f >= 1 && f <= 24) return 0x6F + f; }
+    if (!strncmp(k, "NP_", 3) && k[3] >= '0' && k[3] <= '9' && !k[4]) return 0x60 + (k[3] - '0');
+    static const struct { const char *n; int vk; } t[] = {
+        { "INSERT", 0x2D }, { "DELETE", 0x2E }, { "HOME", 0x24 }, { "END", 0x23 }, { "PAGEUP", 0x21 }, { "PAGEDOWN", 0x22 },
+        { "TAB", 0x09 }, { "UP", 0x26 }, { "DOWN", 0x28 }, { "LEFT", 0x25 }, { "RIGHT", 0x27 }, { "BACKSPACE", 0x08 },
+        { "ENTER", 0x0D }, { "PAUSE", 0x13 }, { "SCROLLLOCK", 0x91 }, { ";", 0xBA }, { ":", 0xBA }, { "\xC7", 0xBA }, { "\xE7", 0xBA }, { "\xC3\x87", 0xBA }, { "\xC3\xA7", 0xBA },
+        { "=", 0xBB }, { "+", 0xBB }, { ",", 0xBC }, { "<", 0xBC }, { "-", 0xBD }, { "_", 0xBD }, { ".", 0xBE }, { ">", 0xBE },
+        { "/", 0xBF }, { "?", 0xBF }, { "`", 0xC0 }, { "~", 0xC0 }, { "[", 0xDB }, { "{", 0xDB }, { "\\", 0xDC }, { "|", 0xDC },
+        { "]", 0xDD }, { "}", 0xDD }, { "'", 0xDE }, { "\"", 0xDE }, { "NP_/", 0x6F }, { "DIVIDE", 0x6F }, { "NP_*", 0x6A },
+        { "MULTIPLY", 0x6A }, { "NP_-", 0x6D }, { "SUBTRACT", 0x6D }, { "NP_+", 0x6B }, { "ADD", 0x6B }, { "NP_.", 0x6E }, { "DECIMAL", 0x6E },
+    };
+    for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) if (!strcmp(k, t[i].n)) return t[i].vk;
+    return -1;
+}

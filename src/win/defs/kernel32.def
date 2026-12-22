@@ -19,6 +19,7 @@ QueryPerformanceFrequency@4
 Sleep@4
 OutputDebugStringA@4
 GetPrivateProfileIntA@16
+WritePrivateProfileStringA@16
 GetPrivateProfileStringA@24
 DisableThreadLibraryCalls@4
 GetLogicalDrives@0

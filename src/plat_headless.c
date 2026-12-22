@@ -97,6 +97,11 @@ static void ctl_poll(void) {
             if (sscanf(a2, "%x:%x", &va, &ln) == 2 && (o = fopen(a1, "wb"))) { fwrite((void *)(uintptr_t)va, 1, ln, o); fclose(o); LOG("ctl: dumped %s", a1); }
         }
         else if (!strcmp(cmd, "null")) g_null_draw = atoi(a1);
+        else if (!strcmp(cmd, "smoothshot")) { extern int g_smooth_shots; g_smooth_shots = atoi(a1); }
+        else if (!strcmp(cmd, "camlog")) { extern int g_camlog_left; g_camlog_left = atoi(a1); }
+        else if (!strcmp(cmd, "dumpevery")) { g_cfg.dump_every = atoi(a1); LOG("ctl: dump every %d", g_cfg.dump_every); }
+        else if (!strcmp(cmd, "smoothcfg")) { extern void gp3_smooth_cfg(int, int); gp3_smooth_cfg(atoi(a1), atoi(a2)); }
+        else if (!strcmp(cmd, "stackscan")) { extern int g_stackscan; g_stackscan = atoi(a1); }
         else if (!strcmp(cmd, "snap")) { extern int gp3_probe_snapshot(const char *); LOG("ctl: snapshot %d", gp3_probe_snapshot(a1)); }
         else if (!strcmp(cmd, "framedump")) { extern void rdr_framedump_arm(void); rdr_framedump_arm(); LOG("ctl: frame dump armed"); }
         else if (!strcmp(cmd, "pokelist")) {   /* pokelist <file>: binary pairs [u32 va][u32 value] */

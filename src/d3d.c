@@ -38,6 +38,7 @@ typedef struct sx {
     uint64_t tex_hash;                     /* content of the last texture upload */
     struct tpool *pe;                      /* shared texture (content cache) this surface currently shows */
     rtarget_t *big; int big_w, big_h, big_ok;   /* strip saved past this surface's size (see strip_blit) */
+    int tiled;                             /* npot_textures: this picture is repeated (see npot_layout) */
 } sx_t;
 
 /* Texture content cache. GP3 keeps its track and car textures in a small set of
@@ -46,7 +47,7 @@ typedef struct sx {
  * when a surface is refilled with a picture seen before, its GPU texture is
  * reused instead of converting and uploading it again. Pictures no surface shows
  * are dropped oldest-first above a memory budget. */
-typedef struct tpool { uint64_t key; int w, h, levels, refs; rtex_t *t; uint64_t last; struct tpool *next; } tpool_t;
+typedef struct tpool { uint64_t key; int w, h, levels, refs; rtex_t *t; uint64_t last; struct tpool *next; int tiled; } tpool_t;
 #define TP_BUCKETS 4096
 static tpool_t *g_tp[TP_BUCKETS];
 static size_t g_tp_bytes; static uint64_t g_tp_tick; static uint32_t g_tex_reused;
@@ -160,8 +161,11 @@ static void argb_to_surf(ddsurf_t *s, const uint32_t *in) {
 static uint32_t g_guard_skipped, g_rows_loaded, g_rows_uploaded;
 uint32_t g_ctx_moves;
 static uint32_t g_gpu_copies;
+static unsigned g_frame_no;   /* pictures presented */
+static uint32_t g_nf_joined, g_snap_reads, g_real_reads, g_nf_locks, g_nf_rows_scan, g_nf_ww_off;   /* shadow band reads, exception-free locks, rows compared */
 static uint64_t g_ovl_rows, g_ovl_px; static uint32_t g_tex_same; static uint32_t g_shadow_traps;   /* render context hand-overs between threads (platform) */
 static uint64_t g_t_read, g_t_upload, g_t_draw, g_t_tex, g_t_present, g_t_lock;
+static uint64_t g_t_texmk; static uint32_t g_n_texmk, g_n_texdel;   /* GPU texture create/destroy (cumulative) */
 static uint64_t g_t_ovl_gl; static uint32_t g_ovl_flushes; static uint64_t g_t_deferred, g_t_lockwait, g_t_gpuneed, g_t_prep, g_t_list, g_t_tail;
 uint32_t g_present_calls;   /* dds_present_now calls (flips + coalesced CPU presents) */
 uint64_t g_t_front;  /* whole DrawPrimitive path (state, vertices, renderer) */
@@ -180,17 +184,17 @@ static void stats_tick(void) {
     if (!g_st.t0) g_st.t0 = now;
     if (now - g_st.t0 < 5000000) return;
     double sec = (now - g_st.t0) / 1e6;
-    LOG("stats/s: presents %.1f draws %.0f full-downloads %.1f upload-batches %.1f rows-read %.0f rows-written %.0f tex-uploads %.1f (%.1f MB) untouched-locks %.1f context-moves %.1f tex-unchanged %.0f tex-reused %.0f tex-cache %.0f MB overlay-mpx %.2f gpu-copies %.0f gl-batches %.0f overlay-rows %.0f shadow-traps %.0f | ms/s read %.0f upload %.0f draw %.0f tex %.0f present %.0f lock %.0f ctx %.0f api-draw %.0f upload-gl %.0f (in draws: deferred %.0f lockwait %.0f gpuneed %.0f prep %.0f list %.0f tail %.0f) | overlay flushes/s %.0f present-calls/s %.0f",
+    LOG("stats/s: presents %.1f draws %.0f full-downloads %.1f upload-batches %.1f rows-read %.0f rows-written %.0f tex-uploads %.1f (%.1f MB) untouched-locks %.1f context-moves %.1f tex-unchanged %.0f tex-reused %.0f tex-cache %.0f MB overlay-mpx %.2f gpu-copies %.0f gl-batches %.0f overlay-rows %.0f shadow-traps %.0f | ms/s read %.0f upload %.0f draw %.0f tex %.0f present %.0f lock %.0f ctx %.0f api-draw %.0f upload-gl %.0f (in draws: deferred %.0f lockwait %.0f gpuneed %.0f prep %.0f list %.0f tail %.0f) | overlay flushes/s %.0f present-calls/s %.0f | shadow-reads %.0f (from previous picture %.0f) nf-locks %.0f (joined %.0f) nf-rows %.0f ww-off %u",
         g_st.presents / sec, g_st.draws / sec, g_st.downloads / sec, g_st.uploads / sec, g_rows_loaded / sec, g_rows_uploaded / sec,
         g_st.tex_uploads / sec, g_st.tex_bytes / sec / 1e6, g_guard_skipped / sec, g_ctx_moves / sec, g_tex_same / sec, g_tex_reused / sec, g_tp_bytes / 1e6, g_ovl_px / sec / 1e6, g_gpu_copies / sec, rdr_batches_take() / sec, g_ovl_rows / sec, g_shadow_traps / sec,
-        g_t_read / sec / 1000, g_t_upload / sec / 1000, g_t_draw / sec / 1000, g_t_tex / sec / 1000, g_t_present / sec / 1000, g_t_lock / sec / 1000, g_t_ctx / sec / 1000, g_t_front / sec / 1000, g_t_ovl_gl / sec / 1000, g_t_deferred / sec / 1000, g_t_lockwait / sec / 1000, g_t_gpuneed / sec / 1000, g_t_prep / sec / 1000, g_t_list / sec / 1000, g_t_tail / sec / 1000, g_ovl_flushes / sec, g_present_calls / sec);
+        g_t_read / sec / 1000, g_t_upload / sec / 1000, g_t_draw / sec / 1000, g_t_tex / sec / 1000, g_t_present / sec / 1000, g_t_lock / sec / 1000, g_t_ctx / sec / 1000, g_t_front / sec / 1000, g_t_ovl_gl / sec / 1000, g_t_deferred / sec / 1000, g_t_lockwait / sec / 1000, g_t_gpuneed / sec / 1000, g_t_prep / sec / 1000, g_t_list / sec / 1000, g_t_tail / sec / 1000, g_ovl_flushes / sec, g_present_calls / sec, g_real_reads / sec, g_snap_reads / sec, g_nf_locks / sec, g_nf_joined / sec, g_nf_rows_scan / sec, g_nf_ww_off);
     if (g_rb_site[0]) {
         char b[256]; int o = 0;
         for (int k = 0; k < 16 && g_rb_site[k]; k++) if (g_rb_rows[k]) o += snprintf(b + o, sizeof b - o, " %p:%u", g_rb_site[k], g_rb_rows[k]);
         if (o) LOG("read-back rows by game call site:%s", b);
         memset(g_rb_rows, 0, sizeof g_rb_rows);
     }
-    g_guard_skipped = 0; g_ctx_moves = 0; g_gpu_copies = 0; g_ovl_rows = 0; g_ovl_px = 0; g_tex_same = 0; g_tex_reused = 0; g_shadow_traps = 0; g_t_read = g_t_upload = g_t_draw = g_t_tex = g_t_present = g_t_lock = 0; g_t_ctx = 0; g_t_front = 0; g_t_ovl_gl = 0; g_ovl_flushes = 0; g_t_deferred = g_t_lockwait = g_t_gpuneed = g_t_prep = g_t_list = g_t_tail = 0; g_present_calls = 0; g_rows_loaded = 0; g_rows_uploaded = 0;
+    g_guard_skipped = 0; g_ctx_moves = 0; g_gpu_copies = 0; g_ovl_rows = 0; g_ovl_px = 0; g_tex_same = 0; g_tex_reused = 0; g_shadow_traps = 0; g_t_read = g_t_upload = g_t_draw = g_t_tex = g_t_present = g_t_lock = 0; g_t_ctx = 0; g_t_front = 0; g_t_ovl_gl = 0; g_ovl_flushes = 0; g_t_deferred = g_t_lockwait = g_t_gpuneed = g_t_prep = g_t_list = g_t_tail = 0; g_present_calls = 0; g_real_reads = 0; g_snap_reads = 0; g_nf_locks = 0; g_nf_joined = 0; g_nf_rows_scan = 0; g_rows_loaded = 0; g_rows_uploaded = 0;
     memset(&g_st, 0, sizeof g_st); g_st.t0 = now;
 }
 /* ------------------------------------------------------------------ */
@@ -210,6 +214,7 @@ static void stats_tick(void) {
 #define ROW_OVL 3
 static struct { ddsurf_t *s; uint8_t *base; size_t len; uint8_t *rows; int h; int overlay; } g_guard;
 static void flush_dirty(ddsurf_t *s);
+static void nf_settle(void);
 
 static void mark_row_dirty(sx_t *x, int r) {
     if (!x->dirty) return;
@@ -282,6 +287,7 @@ static int row_extent(const uint16_t *p, int w, uint16_t k, int *x0, int *x1) {
     return 1;
 }
 static void flush_ovl(ddsurf_t *s) {
+    nf_settle();
     sx_t *x = s->gpu;
     if (!x || !x->ovl || !x->novl || !x->tgt) return;
     uint64_t t0 = rt_now_us(); g_ovl_flushes++;
@@ -311,15 +317,23 @@ static void flush_ovl(ddsurf_t *s) {
         /* 2a. many runs: one upload of their bounding box (transparent between runs).
          * Every separate upload of CPU pixels can make the driver wait for the GPU. */
         int bw = bx1 - bx0, bh = by1 - by0;
-        uint32_t *box = xfer_buf((size_t)bw * bh * 2);
-        uint32_t *tmp = box + (size_t)bw * bh;
-        memset(box, 0, (size_t)bw * bh * 4);
+        uint32_t *box = xfer_buf((size_t)bw * bh);
+        /* pixels go straight into the box; only what no run covers is cleared
+         * (a mechanic up close made this ~1.5 million pixels per picture) */
+        int cy = by0;                                    /* rows above cy are done */
         for (int i = 0; i < nr; i++) {
-            int w = runs[i].x1 - runs[i].x0, h = runs[i].y1 - runs[i].y0;
-            ddsurf_t view = *s; view.w = w; view.h = h; view.bits = s->bits + (size_t)runs[i].y0 * s->pitch + (size_t)runs[i].x0 * 2;
+            int w = runs[i].x1 - runs[i].x0, h = runs[i].y1 - runs[i].y0, lx = runs[i].x0 - bx0;
+            if (runs[i].y0 > cy) memset(box + (size_t)(cy - by0) * bw, 0, (size_t)(runs[i].y0 - cy) * bw * 4);
+            ddsurf_t view = *s; view.w = w; view.h = 1;
             view.ck_src.lo = view.ck_src.hi = k;
-            surf_to_argb(&view, tmp, 1);                 /* key -> alpha 0 */
-            for (int y = 0; y < h; y++) memcpy(box + (size_t)(runs[i].y0 - by0 + y) * bw + (runs[i].x0 - bx0), tmp + (size_t)y * w, (size_t)w * 4);
+            for (int y = 0; y < h; y++) {
+                uint32_t *o = box + (size_t)(runs[i].y0 - by0 + y) * bw;
+                if (lx > 0) memset(o, 0, (size_t)lx * 4);
+                if (lx + w < bw) memset(o + lx + w, 0, (size_t)(bw - lx - w) * 4);
+                view.bits = s->bits + (size_t)(runs[i].y0 + y) * s->pitch + (size_t)runs[i].x0 * 2;
+                surf_to_argb(&view, o + lx, 1);          /* key -> alpha 0 */
+            }
+            if (runs[i].y1 > cy) cy = runs[i].y1;
             g_ovl_rows += h; g_ovl_px += (uint64_t)w * h;
         }
         { uint64_t tg = rt_now_us(); RDR->blit(x->tgt, bx0, by0, bw, bh, box, bw, bh, bw, 1); g_t_ovl_gl += rt_now_us() - tg; }
@@ -374,14 +388,62 @@ int d3d_is_shadow_site(uint32_t a) {
     for (unsigned i = 0; i < sizeof g_shadow_sites / sizeof g_shadow_sites[0]; i++) if (g_shadow_sites[i] == a) return 1;
     return 0;
 }
+static int g_lock_async_tried;
 static void real_reset(ddsurf_t *s) {
+    g_lock_async_tried = 0;
     if (!g_real || g_real_w != s->w || g_real_h != s->h) {
         free(g_real); free(g_real_ok);
         g_real = malloc((size_t)s->w * s->h * 2); g_real_ok = calloc(s->h, 1); g_real_w = s->w; g_real_h = s->h;
     } else memset(g_real_ok, 0, s->h);
 }
+/* GPU image rows for shadow texels. The image does not change during a lock, so
+ * a band of rows is read at once: every read makes the CPU wait for the GPU, and
+ * a pit stop seen up close (mechanics drawn by the game itself) needed about 140
+ * single-row reads per picture. GP3_SHADOW_BAND sets the band (rows, default 64). */
+/* Even one read makes the CPU wait until the GPU has drawn everything so far, and then the
+ * GPU waits for the CPU: with internal_scale 4 the pit stop fell to about half the frame
+ * rate. So a lock first asks for the picture read (without waiting) at the previous
+ * picture's first such lock: the ground under a mechanic's shadow is the same one picture
+ * later. GP3_SHADOW_ASYNC=0 always reads the current picture (waits). */
+static int g_shadow_band, g_shadow_async = -1, g_snap_ok, g_snap_w, g_snap_h;
+static uint32_t *g_snap; static unsigned g_snap_frame, g_snap_fetched;
+static void real_load(ddsurf_t *s, int r) {
+    sx_t *x = s->gpu;
+    if (!g_shadow_band) { const char *e = getenv("GP3_SHADOW_BAND"); g_shadow_band = e ? atoi(e) : 64; if (g_shadow_band < 1) g_shadow_band = 1; if (g_shadow_band > 4096) g_shadow_band = 4096; }
+    if (g_shadow_async < 0) { const char *e = getenv("GP3_SHADOW_ASYNC"); g_shadow_async = e ? atoi(e) != 0 : 1; }
+    if (!g_lock_async_tried) {
+        g_lock_async_tried = 1;
+        if (g_snap_fetched != g_frame_no + 1) {                  /* once per picture: later locks reuse it */
+            g_snap_ok = 0; g_snap_fetched = g_frame_no + 1;
+            if (g_shadow_async && RDR->target_read_async) {
+                if (!g_snap || g_snap_w != s->w || g_snap_h != s->h) { free(g_snap); g_snap = malloc((size_t)s->w * s->h * 4); g_snap_w = s->w; g_snap_h = s->h; }
+                int got = g_snap && RDR->target_read_async(x->tgt, g_snap, s->w);
+                g_snap_ok = got && g_frame_no - g_snap_frame <= 2;     /* an older picture is not used */
+                g_snap_frame = g_frame_no;
+            }
+        }
+    }
+    int r0 = r - g_shadow_band / 8, r1 = r0 + g_shadow_band;
+    if (r0 < 0) r0 = 0;
+    while (r0 < r && g_real_ok[r0]) r0++;
+    if (r1 > s->h) r1 = s->h;
+    if (r1 <= r) r1 = r + 1;
+    if (g_snap_ok) {
+        ddsurf_t view = *s; view.h = r1 - r0; view.pitch = s->w * 2; view.bits = (uint8_t *)(g_real + (size_t)r0 * s->w);
+        argb_to_surf(&view, g_snap + (size_t)r0 * s->w);
+        memset(g_real_ok + r0, 1, r1 - r0); g_snap_reads++;
+        return;
+    }
+    uint32_t *tmp = xfer_buf((size_t)s->w * s->h);
+    RDR->target_download(x->tgt, tmp, s->w, r0, r1 - r0);
+    ddsurf_t view = *s; view.h = r1 - r0; view.pitch = s->w * 2; view.bits = (uint8_t *)(g_real + (size_t)r0 * s->w);
+    argb_to_surf(&view, tmp + (size_t)r0 * s->w);
+    memset(g_real_ok + r0, 1, r1 - r0); g_rows_loaded += r1 - r0; g_real_reads++;
+}
 /* value of the byte at addr as the game would read it */
 static ddsurf_t *g_nf_surf;
+static ddsurf_t *g_nf_pending; static int g_nf_coalesce = -1;
+static void nf_settle(void);
 int d3d_shadow_read(uint32_t addr, uint8_t *out) {
     uint8_t *a = (uint8_t *)(uintptr_t)addr;
     g_shadow_traps++;
@@ -394,13 +456,7 @@ int d3d_shadow_read(uint32_t addr, uint8_t *out) {
             if (px < s->w) {
                 uint16_t v = *(uint16_t *)(s->bits + (size_t)r * s->pitch + (size_t)px * 2);
                 if (v != ovl_key(s)) { *out = *a; return 1; }
-                if (!g_real_ok[r]) {
-                    uint32_t *tmp = xfer_buf((size_t)s->w * s->h);
-                    RDR->target_download(x->tgt, tmp, s->w, r, 1);
-                    ddsurf_t view = *s; view.h = 1; view.pitch = s->w * 2; view.bits = (uint8_t *)(g_real + (size_t)r * s->w);
-                    argb_to_surf(&view, tmp + (size_t)r * s->w);
-                    g_real_ok[r] = 1; g_rows_loaded++;
-                }
+                if (!g_real_ok[r]) real_load(s, r);
                 *out = ((uint8_t *)(g_real + (size_t)r * s->w + px))[off & 1];
                 return 1;
             }
@@ -416,13 +472,7 @@ int d3d_shadow_read(uint32_t addr, uint8_t *out) {
                 uint16_t v = *(uint16_t *)(g_guard.base + (size_t)r * s->pitch + (size_t)px * 2);
                 if (v != ovl_key(s)) { *out = *a; return 1; }
             }
-            if (!g_real_ok[r]) {
-                uint32_t *tmp = xfer_buf((size_t)s->w * s->h);
-                RDR->target_download(x->tgt, tmp, s->w, r, 1);
-                ddsurf_t view = *s; view.h = 1; view.pitch = s->w * 2; view.bits = (uint8_t *)(g_real + (size_t)r * s->w);
-                argb_to_surf(&view, tmp + (size_t)r * s->w);
-                g_real_ok[r] = 1; g_rows_loaded++;
-            }
+            if (!g_real_ok[r]) real_load(s, r);
             *out = ((uint8_t *)(g_real + (size_t)r * s->w + px))[off & 1];
             return 1;
         }
@@ -491,6 +541,7 @@ void d3d_install_shadow_traps(void) {
 }
 
 static void guard_arm(ddsurf_t *s) {
+    nf_settle();
     static int first = 1;
     if (first) { first = 0; LOG("lazy readback: first guarded lock (%dx%d)", s->w, s->h); }
     sx_t *x = s->gpu;
@@ -595,6 +646,7 @@ static void guard_release(ddsurf_t *s, int full) {
 }
 
 static void download_now(ddsurf_t *s) {
+    nf_settle();
     sx_t *x = s->gpu;
     if (!x || !x->tgt || x->cpu_valid) return;
     g_st.downloads++;
@@ -610,6 +662,7 @@ static void download_now(ddsurf_t *s) {
 }
 /* make sure the CPU copy is current (before our own code reads/writes it) */
 static void cpu_need(ddsurf_t *s) {
+    nf_settle();
     if (!s || !s->gpu) return;
     if (g_guard.s == s) { guard_release(s, 1); return; }
     sx_t *x = s->gpu;
@@ -619,6 +672,7 @@ static void cpu_need(ddsurf_t *s) {
 }
 /* the whole CPU image was (potentially) modified */
 static void cpu_written(ddsurf_t *s) {
+    nf_settle();
     if (!s || !s->gpu) return;
     sx_t *x = s->gpu;
     if (g_guard.s == s) guard_release(s, 1);
@@ -630,6 +684,7 @@ static void cpu_written(ddsurf_t *s) {
 }
 /* upload dirty rows (in runs) */
 static void flush_dirty(ddsurf_t *s) {
+    nf_settle();
     sx_t *x = s->gpu;
     if (x->tgt && x->novl && (!x->dirty || !x->ndirty)) { flush_ovl(s); x->gpu_valid = 1; return; }
     if (!x->tgt || !x->dirty || !x->ndirty) { if (x->tgt && !x->dirty) x->gpu_valid = 1; return; }
@@ -653,6 +708,7 @@ static void flush_dirty(ddsurf_t *s) {
 }
 /* make sure the backend render target exists and holds current data */
 static rtarget_t *gpu_need(ddsurf_t *s) {
+    nf_settle();
     sx_t *x = sx_of(s);
     if (g_guard.s == s) guard_release(s, 0);
     if (!x->tgt) {
@@ -710,20 +766,31 @@ static void d3d_lock_hook2(ddsurf_t *s, DWORD flags) {
     (void)flags;
     sx_t *x = s->gpu;
     extern void *g_dd_caller;
+    if (g_nf_pending) {
+        if (g_nf_pending == s && x && !g_guard.s && !g_nf_surf && overlay_site(g_dd_caller)) {
+            g_nf_pending = NULL; g_nf_surf = s; g_nf_joined++;   /* same picture, nothing in between: still the same lock */
+            return;
+        }
+        nf_settle();
+    }
     if (g_nofault && g_overlay_locks && x && x->tgt && !x->cpu_valid && s->bpp == 16 && !g_guard.s && !g_nf_surf &&
         overlay_site(g_dd_caller)) {
         ensure_dirty_map(s, x);
         if (x->ndirty) flush_dirty(s);                 /* pending full rows go to the GPU first */
         const uint16_t *kr = key_row(s); size_t rb = (size_t)s->w * 2;
         if (!g_nf_rows || g_nf_rows_h != s->h) { free(g_nf_rows); g_nf_rows = calloc(s->h, 1); g_nf_rows_h = s->h; g_nf_init = NULL; }
-        int all = g_nf_init != s || !ww_rows(s, 0, g_nf_rows);   /* rows written since the last lock (by anyone) */
+        /* rows written since the last lock (by anyone), and the watch restarts in the same call:
+         * the re-keying below is then seen at unlock too, where those rows compare equal to the key */
+        int wok = g_nf_init == s && ww_rows(s, 1, g_nf_rows), all = !wok;
+        g_nf_locks++;
         for (int r = 0; r < s->h; r++) if ((all || g_nf_rows[r]) && !x->ovl[r]) {   /* pending overlay rows keep their pixels */
-            uint8_t *row = s->bits + (size_t)r * s->pitch;
+            uint8_t *row = s->bits + (size_t)r * s->pitch; g_nf_rows_scan++;
             if (memcmp(row, kr, rb)) memcpy(row, kr, rb);
         }
         memset(g_nf_rows, 0, s->h);
-        if (ww_rows(s, 1, g_nf_rows)) { memset(g_nf_rows, 0, s->h); g_nf_init = s; }   /* reset: from here on, game writes */
-        else g_nf_init = NULL;
+        if (wok) ;
+        else if (ww_rows(s, 1, g_nf_rows)) { memset(g_nf_rows, 0, s->h); g_nf_init = s; }   /* reset: from here on, game writes */
+        else { g_nf_init = NULL; if (!g_nf_ww_off++) LOG("exception-free locks: no write watch on this surface, every row is compared"); }
         memset(x->rowok, 0, s->h);
         real_reset(s);
         g_nf_surf = s;
@@ -735,21 +802,40 @@ static void d3d_lock_hook2(ddsurf_t *s, DWORD flags) {
     }
     cpu_need(s);
 }
-static void d3d_unlock_hook2(ddsurf_t *s, int readonly) {
-    if (g_nf_surf == s) {
-        g_nf_surf = NULL;
+static void nf_unlock_work(ddsurf_t *s) {
+    {
         sx_t *x = s->gpu; uint16_t k = ovl_key(s);
         const uint16_t *kr = key_row(s); size_t rb = (size_t)s->w * 2; (void)k;
         int all = g_nf_init != s || !ww_rows(s, 0, g_nf_rows);
         for (int r = 0; r < s->h; r++) {
             if (x->ovl[r] || (!all && !g_nf_rows[r])) continue;
+            g_nf_rows_scan++;
             if (memcmp(s->bits + (size_t)r * s->pitch, kr, rb)) { x->ovl[r] = 1; x->novl++; }
         }
         /* rows found here stay marked in g_nf_rows: after they are flushed they must be re-keyed */
         if (x->novl) x->gpu_valid = 0;
         x->cpu_valid = 0;
+    }
+}
+/* The game locks the back buffer for every piece it draws itself: with mechanics on
+ * screen ~60 locks per picture, each one paying for finding the written rows. When
+ * nothing else touches the surface between an unlock and the next lock, the pair is
+ * skipped: the unlock work waits (nf_settle) until something needs the picture.
+ * GP3_NF_COALESCE=0 turns this off. */
+static void nf_settle(void) {
+    if (!g_nf_pending) return;
+    ddsurf_t *s = g_nf_pending; g_nf_pending = NULL;
+    if (s->gpu) nf_unlock_work(s);
+}
+static void d3d_unlock_hook2(ddsurf_t *s, int readonly) {
+    if (g_nf_surf == s) {
+        g_nf_surf = NULL;
+        if (g_nf_coalesce < 0) { const char *e = getenv("GP3_NF_COALESCE"); g_nf_coalesce = e ? atoi(e) != 0 : 1; }
+        if (g_nf_coalesce) { g_nf_pending = s; return; }
+        nf_unlock_work(s);
         return;
     }
+    nf_settle();
     if (g_guard.s == s) {
         int touched = 0;
         for (int r = 0; r < s->h && !touched; r++) touched = g_guard.rows[r] != ROW_UNLOADED;
@@ -767,6 +853,7 @@ int d3d_blit_hook(ddsurf_t *d, RECT dr, ddsurf_t *s, RECT sr, DWORD flags) {
 void d3d_cpu_need(ddsurf_t *s) { cpu_need(s); }
 /* source rows needed by a CPU blit: read back just those rows (does not make the whole CPU copy valid) */
 void d3d_cpu_need_rows(ddsurf_t *s, int y0, int y1) {
+    nf_settle();
     sx_t *x = s ? s->gpu : NULL;
     if (!x || !x->tgt || x->cpu_valid || g_guard.s == s) { cpu_need(s); return; }
     if (y0 < 0) y0 = 0;
@@ -783,6 +870,7 @@ void d3d_cpu_need_rows(ddsurf_t *s, int y0, int y1) {
 }
 /* rows [y0,y1) were modified in CPU memory */
 void d3d_cpu_written_rows(ddsurf_t *s, int y0, int y1) {
+    nf_settle();
     sx_t *x = s ? s->gpu : NULL;
     if (!x) return;
     if (g_guard.s == s) guard_release(s, 1);
@@ -846,6 +934,7 @@ static int strip_blit(ddsurf_t *d, const RECT *dr, ddsurf_t *s, const RECT *sr, 
     return 0;
 }
 int d3d_gpu_blit(ddsurf_t *d, const RECT *dr_, ddsurf_t *s, const RECT *sr_, DWORD flags, const void *fx_) {
+    nf_settle();
     /* plain copy from a GPU-resident image into an offscreen plain surface (GP3 saves the
      * cockpit strip this way every frame): give the destination a GPU image too */
     if (g_rdr && s && s != d && gpu_resident(s) && !(d->gpu && ((sx_t *)d->gpu)->tgt) && !(flags & ~0x1000000u) &&
@@ -908,11 +997,67 @@ int d3d_gpu_blit(ddsurf_t *d, const RECT *dr_, ddsurf_t *s, const RECT *sr_, DWO
     gpu_written(d);
     return 1;
 }
-int d3d_is_gpu_target(ddsurf_t *s) { sx_t *x = s ? s->gpu : NULL; return x && x->tgt ? (x->gpu_valid ? 2 : 1) : 0; }
+int d3d_is_gpu_target(ddsurf_t *s) { nf_settle(); sx_t *x = s ? s->gpu : NULL; return x && x->tgt ? (x->gpu_valid ? 2 : 1) : 0; }
 void d3d_cpu_written(ddsurf_t *s) { cpu_written(s); }
 void d3d_flip_hook(ddsurf_t **chain, int n) { (void)chain; (void)n; /* sx_t pointers travel with the buffers */ }
+/* slow pictures: what the frame spent its time on (start-of-race stutter on weaker PCs) */
+static void hitch_check(void) {
+    static uint64_t last; static double p[9]; static int nlog; static uint32_t nframes;
+    static uint64_t pmk; static uint32_t pnmk, pndel;
+    uint64_t now = rt_now_us();
+    double c[9] = { g_t_tex / 1000., g_t_upload / 1000., g_t_lock / 1000., g_t_prep / 1000., g_t_draw / 1000., g_t_present / 1000., g_st.tex_uploads, g_st.tex_bytes / 1024., g_st.draws };
+    int reset = 0; for (int i = 0; i < 9; i++) if (c[i] < p[i]) reset = 1;
+    if (reset) memset(p, 0, sizeof p);
+    if (last && c[8] > p[8]) {
+        double dt = (now - last) / 1000.;
+        nframes++;
+        if (dt > 70 && nframes > 3 && nlog < 300) {
+            nlog++;
+            LOG("slow picture: %.0f ms (textures %.0f sent in %.0f ms, %.0f KB; %u new / %u freed on the GPU in %.0f ms; overlay upload %.0f ms; locks %.0f ms; draw prep %.0f ms; draw %.0f ms; present %.0f ms; %.0f draws)",
+                dt, c[6] - p[6], c[0] - p[0], c[7] - p[7], g_n_texmk - pnmk, g_n_texdel - pndel, (g_t_texmk - pmk) / 1000., c[1] - p[1], c[2] - p[2], c[3] - p[3], c[4] - p[4], c[5] - p[5], c[8] - p[8]);
+        }
+    } else nframes = 0;
+    memcpy(p, c, sizeof p); last = now; pmk = g_t_texmk; pnmk = g_n_texmk; pndel = g_n_texdel;
+}
+/* testing (GP3_CARTRACE=dir): per picture, the game clock and a dump of the player's car, live
+   race and replay to separate files, to find where a replay leaves what was driven */
+static void cartrace(void) {
+    static int on = -1; static FILE *f; static uint32_t car;
+    if (on < 0) { const char *d = getenv("GP3_CARTRACE"); on = d != NULL;
+        if (on) { char p[512]; snprintf(p, sizeof p, "%s/trace.bin", d); f = fopen(p, "wb"); } }
+    if (!on || !f) return;
+    { static int ms = -1; if (ms < 0) { const char *e = getenv("GP3_FAKE_LOAD_MS"); ms = e ? atoi(e) : 0; } if (ms) { uint64_t t = rt_now_us() + (uint64_t)ms * 1000; while (rt_now_us() < t) ; } }
+    uint32_t c = *(volatile uint32_t *)(uintptr_t)0xb9fc64;
+    if (!car) { if (c < 0xb96970 || c >= 0xb96970 + 0x3a4 * 26) return; car = c; }   /* the player's car: the first one in view */
+    int32_t clk = *(volatile int32_t *)(uintptr_t)0xb93fc4;
+    static int32_t last = -1; if (clk == last) return; last = clk;
+    uint32_t hdr[4] = { (uint32_t)clk, *(volatile uint32_t *)(uintptr_t)0x55929c, c, *(volatile uint32_t *)(uintptr_t)0xb27a50 };
+    fwrite(hdr, 16, 1, f); fwrite((void *)(uintptr_t)car, 0x3a4, 1, f); fflush(f);
+}
 int d3d_present_hook(ddsurf_t *front) {
-    g_st.presents++; stats_tick();
+    nf_settle();
+    { extern int d3d_have_device(void); gp3_calib_tick(d3d_have_device(), (uint32_t)(rt_now_us() / 1000)); }
+    { extern int g_pittv_late; extern void gp3_pit_tv_late(void); if (g_pittv_late) gp3_pit_tv_late(); }
+    if (g_wet_late) { g_wet_late = 0; gp3_wet_install(); }
+    gp3_wet_tick((uint32_t)(rt_now_us() / 1000));
+    hitch_check();
+    cartrace();
+    {   /* the rate the game's steps really use (0xB27A50, in 1/256 s), logged when it changes
+           and the race clock runs: menus and the calibration change it too */
+        extern uint32_t gp3_frame_rate_moved(void); static uint32_t seen_per, seen_clk, nlog; static int is113 = -1;
+        static uint32_t a_per, a_clk;
+        if (is113 < 0) { const gp3_addrs_t *A = gp3_addrs(); is113 = A && (A->fov_site == 0x4082fb || A->fov_site == 0x490944);
+                         if (A && A->fov_site == 0x490944) { a_per = 0x7eee54; a_clk = 0x57e1d4; } else { a_per = 0xb27a50; a_clk = 0xb93fc4; } }
+        if (is113) {
+        uint32_t per = *(volatile uint32_t *)(uintptr_t)a_per, clk = *(volatile uint32_t *)(uintptr_t)a_clk;
+        if (clk != seen_clk && per != seen_per && per >= 4 && per <= 16 && nlog < 60) {
+            nlog++; seen_per = per;
+            LOG("frame rate: the race steps run at %.1f frames/sec (period %u)%s", 256.0 / per, per, gp3_frame_rate_moved() ? " - set by GP3RT (see the frame rate lines above)" : "");
+        }
+        seen_clk = clk;
+        }
+    }
+    g_st.presents++; g_frame_no++; stats_tick();
     if (!front->gpu || !g_rdr) return 0;   /* no 3D yet: CPU presentation */
     sx_t *x = front->gpu;
     if (x->tgt && !x->cpu_valid && !x->gpu_valid && g_guard.s != front) flush_dirty(front);
@@ -935,13 +1080,14 @@ int d3d_present_hook(ddsurf_t *front) {
               if (k > 100) { dw = dw * k / 100; dh = dh * k / 100; }
               RDR->blit(x->tgt, (front->w - dw) / 2, front->h - dh - 6 * (k > 100 ? k : 100) / 100, dw, dh, L, lw, lh, lw, 1); } }
         uint64_t tp = rt_now_us();
-        RDR->present(x->tgt, front->w, front->h);
+        { extern void gp3prof_present(int); gp3prof_present(0); RDR->present(x->tgt, front->w, front->h); gp3prof_present(1); }
         g_t_present += rt_now_us() - tp;
         return 1;
     }
     return 0;
 }
 void d3d_surface_released(ddsurf_t *s) {
+    nf_settle();
     sx_t *x = s->gpu;
     if (!x) return;
     if (x->pe) tp_release(x);
@@ -1036,16 +1182,18 @@ static rtex_t *tex_get(ddsurf_t *s) {
             return x->tex;
         }
         /* new picture: take the GPU texture of an old unused one of the same size when over budget */
+        uint64_t tm0 = rt_now_us();
         tpool_t *v = g_tp_bytes + tp_size(s->w, s->h, levels) > g_tp_budget ? tp_victim(s->w, s->h, levels) : NULL;
         if (v) tp_unlink(v);
-        else v = calloc(1, sizeof *v), v->t = RDR->tex_create(s->w, s->h, levels);
-        v->key = hsh; v->w = s->w; v->h = s->h; v->levels = levels; v->refs = 1; v->last = ++g_tp_tick;
+        else v = calloc(1, sizeof *v), v->t = RDR->tex_create(s->w, s->h, levels), g_n_texmk++;
+        v->key = hsh; v->w = s->w; v->h = s->h; v->levels = levels; v->refs = 1; v->last = ++g_tp_tick; v->tiled = 0;
         v->next = g_tp[hsh % TP_BUCKETS]; g_tp[hsh % TP_BUCKETS] = v; g_tp_bytes += tp_size(v->w, v->h, v->levels);
         while (g_tp_bytes > g_tp_budget) {   /* drop the oldest unused pictures */
             tpool_t *d = tp_victim(0, 0, 0);
             if (!d) break;
-            tp_unlink(d); RDR->tex_destroy(d->t); free(d);
+            tp_unlink(d); RDR->tex_destroy(d->t); free(d); g_n_texdel++;
         }
+        g_t_texmk += rt_now_us() - tm0;
         x->pe = v; x->tex = v->t;
     } else if (x->pe || !x->tex || x->tex_w != s->w || x->tex_h != s->h || x->tex_levels != levels) {
         if (x->pe) tp_release(x);
@@ -1053,6 +1201,7 @@ static rtex_t *tex_get(ddsurf_t *s) {
         x->tex = RDR->tex_create(s->w, s->h, levels);
         x->tex_w = s->w; x->tex_h = s->h; x->tex_levels = levels;
     }
+    x->tiled = 0;
     int lvl = 0;
     g_st.tex_uploads++; g_st.tex_bytes += s->w * s->h * 4;
     { static int tl = -1; if (tl < 0) tl = getenv("GP3_TEXLOG") != NULL; if (tl) LOG("texup %p %dx%d bpp %d lv %d ck %d hash %016llx ver %u", (void *)s, s->w, s->h, s->bpp, levels, s->has_ck_src, (unsigned long long)x->tex_hash, ver); }
@@ -1114,6 +1263,7 @@ typedef struct d3ddev {
 
 static void **g_d3d7_vtbl, **g_dev_vtbl, **g_vb_vtbl;
 static d3ddev_t *g_dev;
+int d3d_have_device(void) { return g_dev != NULL; }
 static sblock_t *g_sblocks[256];
 
 static void dev_defaults(d3ddev_t *d) {
@@ -1295,11 +1445,116 @@ static int build_list(int type, int n, const uint16_t *idx, uint16_t **out, int 
 }
 
 static uint64_t g_draws, g_tris;
+/* Lines (GP3 draws the rain drops as lines) are one pixel of the internal picture: at
+ * internal_scale 4 that is a quarter of a game pixel, and at 1920x1200 the drops all but
+ * vanish. Each line becomes a thin quad as thick as a 1-pixel line looked at 640x480.
+ * gp3rt.ini [video] rain_width (% of that, 0 = plain lines) and rain_length (% of the length). */
+static int g_line_w = -1, g_line_l = 100;
+static rvert_t *g_wl_v; static size_t g_wl_vcap; static uint16_t *g_wl_i; static size_t g_wl_icap;
+static int wide_lines(ddsurf_t *rt, rvert_t **pv, int *pnv, uint16_t **plist, int m, int *prim) {
+    if (g_line_w < 0) {
+        const char *e = getenv("GP3_RAIN_WIDTH"); g_line_w = e ? atoi(e) : 100; if (g_line_w < 0) g_line_w = 0; if (g_line_w > 1000) g_line_w = 1000;
+        e = getenv("GP3_RAIN_LENGTH"); g_line_l = e ? atoi(e) : 100; if (g_line_l < 10) g_line_l = 10; if (g_line_l > 400) g_line_l = 400;
+        LOG("rain drops (lines): width %d%%, length %d%% of how they looked at 640x480", g_line_w, g_line_l);
+    }
+    if (!g_line_w || !rt) return m;
+    int seg = m / 2;
+    if (seg > 16000) return m;
+    float W = (float)rt->w, H = (float)rt->h;
+    float half = 0.5f * (g_line_w / 100.f) * (H / 480.f);          /* half thickness in game pixels */
+    if (half < 0.5f) return m;
+    rvert_t *v = grow((void **)&g_wl_v, &g_wl_vcap, (size_t)seg * 4 * sizeof(rvert_t));
+    uint16_t *o = grow((void **)&g_wl_i, &g_wl_icap, (size_t)seg * 6 * 2);
+    const rvert_t *src = *pv; const uint16_t *L = *plist;
+    float kl = g_line_l / 100.f;
+    int nv = 0, ni = 0;
+    for (int i = 0; i < seg; i++) {
+        rvert_t a = src[L[2 * i]], b = src[L[2 * i + 1]];
+        if (!(a.w > 1e-6f) || !(b.w > 1e-6f)) continue;
+        /* screen positions (game pixels) */
+        float ax = a.x / a.w, ay = a.y / a.w, bx = b.x / b.w, by = b.y / b.w;
+        if (kl != 1.f) {   /* longer/shorter around the middle */
+            float mx = (ax + bx) * 0.5f, my = (ay + by) * 0.5f;
+            ax = mx + (ax - mx) * kl; ay = my + (ay - my) * kl; bx = mx + (bx - mx) * kl; by = my + (by - my) * kl;
+            a.x = ax * a.w; a.y = ay * a.w; b.x = bx * b.w; b.y = by * b.w;
+        }
+        float dx = (bx - ax) * W * 0.5f, dy = (by - ay) * H * 0.5f, len = sqrtf(dx * dx + dy * dy);
+        float px, py;
+        if (len < 1e-4f) { px = half; py = 0; } else { px = -dy / len * half; py = dx / len * half; }
+        float nx = px * 2.f / W, ny = py * 2.f / H;                       /* in NDC */
+        rvert_t q[4] = { a, a, b, b };
+        q[0].x += nx * a.w; q[0].y += ny * a.w; q[1].x -= nx * a.w; q[1].y -= ny * a.w;
+        q[2].x += nx * b.w; q[2].y += ny * b.w; q[3].x -= nx * b.w; q[3].y -= ny * b.w;
+        memcpy(v + nv, q, sizeof q);
+        o[ni++] = (uint16_t)nv; o[ni++] = (uint16_t)(nv + 1); o[ni++] = (uint16_t)(nv + 2);
+        o[ni++] = (uint16_t)(nv + 1); o[ni++] = (uint16_t)(nv + 3); o[ni++] = (uint16_t)(nv + 2);
+        nv += 4;
+    }
+    if (!ni) return m;
+    *pv = v; *pnv = nv; *plist = o; *prim = RPRIM_TRIS;
+    return ni;
+}
 int g_spray_opacity = 100;     /* percent, gp3rt.ini [video] spray_opacity */
 int g_spray_near_fade = 1;     /* gp3rt.ini [video] spray_near_fade */
 static uint32_t g_spray_draws;
 volatile uint32_t g_alpha_draws, g_alpha_verts, g_puff_draws;   /* testing: SRCALPHA/INVSRCALPHA draws (smoke, spray) */
+/* npot_textures: with POW2 reported off, GP3 makes each texture the size of its JAM bitmap
+ * (256x130, 256x238, ...) but keeps the texture coordinates it uses with power-of-two pages,
+ * where an odd-sized bitmap sits in the corner of a bigger, empty page. Two kinds of pictures
+ * read those coordinates differently:
+ *  - cars, cockpit and other pictures are laid out for the page: their coordinates stay
+ *    inside the bitmap's corner of it (also when they wrap, as the mirrored cockpit halves do);
+ *  - track surfaces count in bitmap heights, so with pages their repeats ran into the empty
+ *    part (black pit lanes in some mod packs), and the bitmap at its own size is right.
+ * So a picture is drawn as in its page until some draw reaches the empty part of that page;
+ * from then on it is drawn at its own size. */
+extern int g_npot_textures;
+static int npot_dim(int n) { return n > 0 && (n & (n - 1)); }
+static int pow2_up(int n) { int p = 1; while (p < n) p <<= 1; return p; }
+/* does [a,b] (page units, wrapping with period 1) reach past the bitmap's share 'c' of the page? */
+static int npot_reaches_empty(float a, float b, float c) {
+    if (c >= 1.f) return 0;
+    if (b - a >= 1.f) return 1;
+    float fa = a - floorf(a), fb = fa + (b - a);
+    if (fb <= 1.f) return fb > c;          /* one piece [fa, fb] */
+    return 1;                              /* wraps past 1: covers (fa..1), which is past c unless fa >= 1 */
+}
+static void npot_layout(d3ddev_t *d, const rstate_t *st, rvert_t *rv, int nv) {
+    float su[2] = { 1, 1 }, sv[2] = { 1, 1 }; int set[2] = { 0, 0 }, clash[2] = { 0, 0 };
+    for (int i = 0; i < st->nstages; i++) {
+        ddsurf_t *tx = d->tex[i];
+        int k = st->st[i].texcoord;
+        if (k > 1) continue;
+        float fu = 1, fv = 1;
+        if (tx && (npot_dim(tx->w) || npot_dim(tx->h))) {
+            sx_t *x = sx_of(tx);
+            int *own = x->pe ? &x->pe->tiled : &x->tiled;
+            if (!x->tgt && !*own) {
+                int pw = pow2_up(tx->w), ph = pow2_up(tx->h);
+                float u0 = rv[0].uv[k][0], u1 = u0, v0 = rv[0].uv[k][1], v1 = v0;
+                for (int j = 1; j < nv; j++) {
+                    float u = rv[j].uv[k][0], v = rv[j].uv[k][1];
+                    if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v;
+                }
+                /* one texel of slack: filtering at the bitmap's edge is not a repeat */
+                if ((npot_dim(tx->w) && npot_reaches_empty(u0, u1, (tx->w + 1.f) / pw)) ||
+                    (npot_dim(tx->h) && npot_reaches_empty(v0, v1, (tx->h + 1.f) / ph))) {
+                    *own = 1;
+                    static int said; if (said++ < 8) LOG("npot_textures: %dx%d picture repeated past its page: drawn at its own size", tx->w, tx->h);
+                } else { fu = (float)pw / tx->w; fv = (float)ph / tx->h; }
+            }
+        }
+        if (set[k] && (su[k] != fu || sv[k] != fv)) clash[k] = 1;
+        set[k] = 1; su[k] = fu; sv[k] = fv;
+    }
+    for (int k = 0; k < 2; k++) {
+        if (!set[k] || clash[k] || (su[k] == 1 && sv[k] == 1)) continue;
+        for (int j = 0; j < nv; j++) { rv[j].uv[k][0] *= su[k]; rv[j].uv[k][1] *= sv[k]; }
+    }
+}
+
 static void do_draw(d3ddev_t *d, int type, DWORD fvf, const void *verts, int stride, int nv, const uint16_t *idx, int ni) {
+    { extern void stack_scan(const char *); extern int g_stackscan; static int k; if (g_stackscan > 0 && (++k % 97) == 0) stack_scan("draw"); }
     if (!d->rt || nv <= 0) return;
     int count = idx ? ni : nv;
     if (count <= 0) return;
@@ -1313,6 +1568,7 @@ static void do_draw(d3ddev_t *d, int type, DWORD fvf, const void *verts, int str
     rstate_t st; build_state(d, &st);
     rvert_t *rv = grow(&g_rv_buf, &g_rv_cap, sizeof(rvert_t) * nv);
     decode_verts(d, fvf, verts, stride, nv, rv);
+    if (g_npot_textures > 0) npot_layout(d, &st, rv, nv);
     uint64_t tf4 = rt_now_us(); g_t_prep += tf4 - tf3;
 #ifndef GP3_WIN
     {   /* testing (GP3_SPRAYTRACE): count puff draws and note which game code issued them */
@@ -1362,6 +1618,7 @@ static void do_draw(d3ddev_t *d, int type, DWORD fvf, const void *verts, int str
     }
     uint16_t *list; int prim;
     int m = build_list(type, count, idx, &list, &prim);
+    if (prim == RPRIM_LINES && m >= 2) { m = wide_lines(d->rt, &rv, &nv, &list, m, &prim); if (prim == RPRIM_TRIS) st.cull = 1; }   /* quads of either winding */
     uint64_t td = rt_now_us(); g_t_list += td - tf4;
     if (m > 0) RDR->draw(t, &st, prim, rv, nv, list, m);
     g_t_draw += rt_now_us() - td;
@@ -1403,7 +1660,15 @@ static DWORD WINAPI dev_Release(THIS) { API_NOTE("dev_Release");
     }
     return r;
 }
+/* [video] npot_textures: GP3 asks for textures the size of each JAM bitmap instead of
+ * power-of-two pages. With POW2 reported, a 256x130 bitmap goes into a 256x256 page whose
+ * bottom is empty, while the track's texture commands still tile it as if it were 130 rows
+ * high, so that part of the track comes out black (the pit lane of some mod packs). Off by
+ * default: car textures of odd sizes are laid out for the padded pages. */
+int g_npot_textures = -1;
 static void fill_primcaps(DWORD *p) {
+    if (g_npot_textures < 0) g_npot_textures = getenv("GP3_NPOT_TEXTURES") != NULL;
+    static int said; if (!said++) LOG("textures: %s", g_npot_textures > 0 ? "each JAM bitmap at its own size (npot_textures=1)" : "power-of-two pages");
     p[0] = 56;
     p[1] = 0x2 | 0x10 | 0x20 | 0x40;                      /* misc: MASKZ, CULLNONE/CW/CCW */
     p[2] = 0x1 | 0x10 | 0x80 | 0x100 | 0x2000 | 0x4000 | 0x10000 | 0x20000 | 0x100000 | 0x200000; /* raster */
@@ -1411,7 +1676,7 @@ static void fill_primcaps(DWORD *p) {
     p[4] = 0x1fff; p[5] = 0x1fff;                          /* blend */
     p[6] = 0xff;                                           /* alpha cmp */
     p[7] = 0x8 | 0x200 | 0x4000 | 0x80000;                 /* shade */
-    p[8] = 0x1 | 0x2 | 0x4 | 0x8 | 0x80 | 0x2000;          /* texture: perspective, POW2 (GP3 computes UVs for power-of-two pages), alpha, transparency, alphapalette */
+    p[8] = 0x1 | (g_npot_textures > 0 ? 0 : 0x2) | 0x4 | 0x8 | 0x80 | 0x2000;   /* texture: perspective, POW2 (unless npot_textures), alpha, transparency, alphapalette */
     p[9] = 0x3f | 0x100 | 0x200 | 0x10000 | 0x20000 | 0x1000000 | 0x2000000;  /* filter */
     p[10] = 0xff;                                          /* legacy blend */
     p[11] = 0x1 | 0x2 | 0x4 | 0x8 | 0x10;                  /* address */
@@ -1532,12 +1797,38 @@ static HRESULT WINAPI dev_EndStateBlock(THIS, DWORD *h) { API_NOTE("dev_EndState
     return DDERR_OUTOFMEMORY;
 }
 static HRESULT WINAPI dev_PreLoad(THIS, ddsurf_t *s) { API_NOTE("dev_PreLoad"); (void)This; DDLOCK(); tex_get(s); DDUNLOCK(); return 0; }
+/* A screen-space textured quad drawn in the game's order, for sprites GP3 would rasterize itself
+ * (gp3crew.c). q: 4 corners of x, y (screen pixels, D3D convention), u, v. Drawn only when the
+ * device is drawing into rt (the surface the game's own sprite code would have locked). */
+int d3d_sprite_quad(void *rt, ddsurf_t *tex, const float q[4][4]) {
+    d3ddev_t *d = g_dev;
+    if (!d || !d->rt || (void *)d->rt != rt || d->recording || !tex) return 0;
+    DWORD rs[256], tss0[32], tss1[32]; ddsurf_t *t0 = d->tex[0], *t1 = d->tex[1]; D3DVIEWPORT7 vp = d->vp;
+    memcpy(rs, d->rs, sizeof rs); memcpy(tss0, d->tss[0], sizeof tss0); memcpy(tss1, d->tss[1], sizeof tss1);
+    d->rs[7] = 0; d->rs[14] = 0;                       /* no z test or write: painted in order, like the game */
+    d->rs[27] = 1; d->rs[19] = 5; d->rs[20] = 6;       /* blend SRCALPHA / INVSRCALPHA (shadow texels) */
+    d->rs[15] = 1; d->rs[24] = 0; d->rs[25] = 5;       /* alpha test: > 0 */
+    d->rs[41] = 0; d->rs[28] = 0; d->rs[29] = 0; d->rs[22] = 1; d->rs[9] = 2; d->rs[16] = 0;
+    d->tss[0][1] = 2; d->tss[0][2] = 2;                /* colour = texture */
+    d->tss[0][4] = 2; d->tss[0][5] = 2;                /* alpha = texture */
+    d->tss[0][11] = 0; d->tss[0][13] = 3; d->tss[0][14] = 3;   /* clamp */
+    d->tss[1][1] = 1; d->tss[1][4] = 1;
+    d->tex[0] = tex; d->tex[1] = NULL;
+    d->vp.x = 0; d->vp.y = 0; d->vp.w = d->rt->w; d->vp.h = d->rt->h; d->vp.minz = 0; d->vp.maxz = 1;
+    struct { float x, y, z, rhw; uint32_t c; float u, v; } vt[4];
+    for (int i = 0; i < 4; i++) { vt[i].x = q[i][0]; vt[i].y = q[i][1]; vt[i].z = 0; vt[i].rhw = 1; vt[i].c = 0xffffffffu; vt[i].u = q[i][2]; vt[i].v = q[i][3]; }
+    do_draw(d, 6, 0x144, vt, 0, 4, NULL, 0);
+    memcpy(d->rs, rs, sizeof rs); memcpy(d->tss[0], tss0, sizeof tss0); memcpy(d->tss[1], tss1, sizeof tss1);
+    d->tex[0] = t0; d->tex[1] = t1; d->vp = vp;
+    return 1;
+}
 static HRESULT WINAPI dev_DrawPrimitive(THIS, DWORD type, DWORD fvf, const void *v, DWORD n, DWORD f) { API_NOTE("dev_DrawPrimitive");
     (void)f;
     do_draw(This, (int)type, fvf, v, 0, (int)n, NULL, 0);
     return 0;
 }
 static HRESULT WINAPI dev_DrawIndexedPrimitive(THIS, DWORD type, DWORD fvf, const void *v, DWORD nv, const uint16_t *idx, DWORD ni, DWORD f) { API_NOTE("dev_DrawIndexedPrimitive");
+    { extern void stack_scan_from(const char *, const uint32_t *); extern int g_stackscan; static int k; if (g_stackscan > 0 && (++k % 300) == 0) stack_scan_from("DIP", (const uint32_t *)__builtin_frame_address(0) + 1); }
     (void)f;
     do_draw(This, (int)type, fvf, v, 0, (int)nv, idx, (int)ni);
     return 0;
@@ -1587,11 +1878,18 @@ static HRESULT WINAPI dev_ComputeSphereVisibility(THIS, void *c, void *r, DWORD 
     (void)This; (void)c; (void)r; (void)f; for (DWORD i = 0; i < n; i++) ret[i] = 0; return 0;
 }
 static HRESULT WINAPI dev_GetTexture(THIS, DWORD st, ddsurf_t **o) { API_NOTE("dev_GetTexture"); *o = st < 8 ? This->tex[st] : NULL; if (*o) (*o)->refs++; return 0; }
+extern void **g_dds7_vtbl;
 static HRESULT WINAPI dev_SetTexture(THIS, DWORD st, ddsurf_t *s) { API_NOTE("dev_SetTexture");
     if (st >= 8) return DDERR_INVALIDPARAMS;
     if (This->recording) {
         if (This->rec) { This->rec->tex[st] = s; This->rec->tex_m[st] = 1; This->rec->valid = 1; }
         return 0;
+    }
+    /* a texture that is not one of our surfaces (seen: 0xF8 from the game's current-texture
+       variable after a pit stop scene) would crash here: draw untextured instead */
+    if (s && ((uintptr_t)s < 0x10000 || ((uintptr_t)s & 3) || s->vtbl != g_dds7_vtbl)) {
+        static int warned; if (warned++ < 3) LOG("SetTexture: the game passed %p, not a picture: drawn without texture", (void *)s);
+        s = NULL;
     }
     if (s) s->refs++;
     if (This->tex[st]) This->tex[st]->refs--;
@@ -1731,6 +2029,7 @@ static HRESULT WINAPI d3d_CreateDevice(d3d7_t *This, const uint8_t *clsid, ddsur
         d->is_tnl ? "TnLHAL" : guid_eq(clsid, IID_IDirect3DHALDevice) ? "HAL" : "other",
         (void *)rt, rt ? rt->w : 0, rt ? rt->h : 0, rt ? rt->bpp : 0, rt ? (void *)rt->zbuf : NULL, RDR->name);
     d3d_install_shadow_traps();
+    { extern void gp3prof_memdiff(void); gp3prof_memdiff(); }
     return 0;
 }
 static HRESULT WINAPI d3d_CreateVertexBuffer(d3d7_t *This, const DWORD *desc, d3dvb_t **out, DWORD f) { API_NOTE("d3d_CreateVertexBuffer");
@@ -1783,6 +2082,7 @@ void rdr_init(void) {
       extern int g_asphalt_probe; extern char g_probe_dir[600];
       if (g_asphalt_probe && !g_frame_dump_dir[0]) snprintf(g_frame_dump_dir, 600, "%s/screens", g_probe_dir);
       if ((g_frame_dump || g_asphalt_probe) && g_frame_dump_dir[0]) { extern rbackend_t *rdr_framedump_wrap(rbackend_t *, const char *); g_rdr = rdr_framedump_wrap(g_rdr, g_frame_dump_dir); } }
+    if (getenv("GP3RT_INTERP") || getenv("GP3RT_INTERP_STATS")) { extern rbackend_t *rdr_interp_wrap(rbackend_t *); g_rdr = rdr_interp_wrap(g_rdr); }
     g_rdr_tid = os_thread_id();
     LOG("renderer: %s (thread %u)", g_rdr->name, g_rdr_tid);
 }
