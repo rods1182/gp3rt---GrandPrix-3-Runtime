@@ -1,4 +1,4 @@
-GP3RT 1.2.2 for Linux
+GP3RT 1.2.3 for Linux
 Grand Prix 3 and Grand Prix 3 2000 running natively on Linux - no Wine, no Proton, no Steam
 ==========================================================================================
 
@@ -8,6 +8,14 @@ This used to be called GP3 Reborn. It is now the Linux edition of GP3RT:
 same code, same version numbers and same gp3rt.ini options as the Windows
 ddraw.dll, released together at https://github.com/rods1182/gp3rt---grandprix-3-runtime
 
+
+NEW IN 1.2.3 (the same as on Windows; details in the project CHANGELOG):
+51.2 frames/sec with no rates in between, new sounds made from the game's
+sounds (engines of the cars around, red light beeps, pit siren, tunnel echo,
+start), TV cameras in the pit lane, wet track kept in saved games with
+GPxPatch, pit crew drawn by the graphics card, computer drivers' heads
+leaning in bends (400% to 900%), rain replay that repeats the race (with
+GPxPatch). 51.2 is still experimental. All in gp3rt.ini.
 
 1. QUICK START
 --------------
@@ -23,7 +31,7 @@ ddraw.dll, released together at https://github.com/rods1182/gp3rt---grandprix-3-
    "Allow executing file as program". Do the same for "gp3-game" and
    "GPxPatch".
 4. Optional: settings (picture quality, widescreen, window, graphics card)
-   - open "GP3RT-Configurador.html" in your web browser (section 6).
+   - open "GP3RT-config.html" in your web browser (section 6).
 5. Optional: GPxPatch - read section 2.
 
 
@@ -89,7 +97,7 @@ Notes:
   gp3-game                   runs Gp3.exe inside it (gp3 starts it by itself)
   GPxPatch                   GPxPatch configuration screen and launcher for
                              Linux (GPxPatch itself: see section 2)
-  GP3RT-Configurador.html  edits gp3rt.ini in your browser
+  GP3RT-config.html  edits gp3rt.ini in your browser
   GP3Replay.dll              whole-race replay on GP3 1.13 (optional)
   gp3rt.ini                  video and game settings
   instalar-atalho.sh         (optional) creates the menu shortcuts from a
@@ -137,7 +145,7 @@ offers to open .exe files with Wine, say no.
 
 6. SETTINGS (gp3rt.ini)
 -----------------------
-Open GP3RT-Configurador.html in your browser (it works offline):
+Open GP3RT-config.html in your browser (it works offline):
 "Open the game folder", pick the game folder: it reads gp3rt.ini and the
 last logs by itself, shows the graphics card and game it found, and
 explains every option ("More details"). Change what you like, "Save". In

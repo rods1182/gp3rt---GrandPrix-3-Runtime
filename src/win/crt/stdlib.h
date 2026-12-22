@@ -10,6 +10,7 @@ CRTIMP double __cdecl atof(const char *);
 CRTIMP unsigned long __cdecl strtoul(const char *, char **, int);
 CRTIMP long __cdecl strtol(const char *, char **, int);
 CRTIMP char *__cdecl getenv(const char *);
+CRTIMP int __cdecl _putenv(const char *);
 CRTIMP void __cdecl exit(int);
 CRTIMP void __cdecl _exit(int);
 CRTIMP int __cdecl abs(int);

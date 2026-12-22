@@ -39,6 +39,7 @@ atof
 strtoul
 strtol
 getenv
+_putenv
 exit
 _exit
 abs

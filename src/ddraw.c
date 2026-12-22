@@ -3,6 +3,10 @@
  * 16-bit 565/555, 24/32-bit); the primary surface is converted to 32-bit
  * colour at presentation time. This removes any dependence on the display
  * modes and DirectDraw emulation of modern Windows versions. */
+#ifdef __linux__
+#define _GNU_SOURCE 1
+#include <pthread.h>
+#endif
 #include "ddraw_int.h"
 #include "gamepatch.h"
 #include "apinote.h"
@@ -15,7 +19,8 @@ void *g_dd_caller;   /* game return address of the current DirectDraw call (diag
 uint32_t g_diff_site; static uint8_t *g_diff_snap; static ddsurf_t *g_diff_surf; static uint32_t *g_diff_acc; static int g_diff_w, g_diff_h, g_diff_n;
 
 ddraw_t *g_ddraw;
-static void **g_dd7_vtbl, **g_dds7_vtbl, **g_pal_vtbl, **g_clip_vtbl, **g_gamma_vtbl;
+static void **g_dd7_vtbl, **g_pal_vtbl, **g_clip_vtbl, **g_gamma_vtbl;
+void **g_dds7_vtbl;   /* surfaces; d3d.c checks textures against it */
 
 int guid_eq(const uint8_t *g, const char *s) {
     unsigned a, b, c, d[8];
@@ -608,7 +613,38 @@ static HRESULT WINAPI dds_EnumAttachedSurfaces(THIS_S, void *ctx, enumsurf_cb cb
 }
 static HRESULT WINAPI dds_EnumOverlayZOrders(THIS_S, DWORD f, void *c, void *cb) { API_NOTE("dds_EnumOverlayZOrders"); (void)This; (void)f; (void)c; (void)cb; return DDERR_UNSUPPORTED; }
 
+int g_stackscan;
+/* debug: ctl "stackscan n" logs the game return addresses on the stack at n flips */
+void stack_scan_from(const char *what, const uint32_t *gsp);
+void stack_scan(const char *what) { volatile uint32_t m = 0; stack_scan_from(what, (const uint32_t *)&m); }
+void stack_scan_from(const char *what, const uint32_t *gsp) {
+    extern int g_stackscan;
+    if (g_stackscan <= 0) return; int left = --g_stackscan; (void)left;
+    const uint32_t *sp = gsp;
+    char buf[1400]; int n = 0; buf[0] = 0;
+    int lim = 2048;
+#ifdef __linux__
+    { FILE *m = fopen("/proc/self/maps", "r"); char ln[256]; uintptr_t me = (uintptr_t)sp;
+      if (m) { while (fgets(ln, sizeof ln, m)) { unsigned long a, b; if (sscanf(ln, "%lx-%lx", &a, &b) == 2 && me >= a && me < b) { lim = (int)((b - me) / 4) - 1; break; } } fclose(m); } }
+    if (lim > 65536) lim = 65536;
+#endif
+    for (int i = 0; i < lim && n < 1300; i++) {
+        uint32_t v = sp[i];
+        if (v < 0x400000 || v >= 0x80000000u) continue;
+        if (v < 0x401005 || v >= 0x52c000) { if (n < 1200) n += snprintf(buf + n, sizeof buf - n, " {%x}", v); continue; }
+        const uint8_t *c = (const uint8_t *)(uintptr_t)v;
+        if (c[-5] == 0xE8) n += snprintf(buf + n, sizeof buf - n, " %x(->%x)", v, v + *(const int32_t *)(c - 4));
+        else if (c[-6] == 0xFF || c[-2] == 0xFF || c[-3] == 0xFF) n += snprintf(buf + n, sizeof buf - n, " %x(ind)", v);
+        else n += snprintf(buf + n, sizeof buf - n, " [%x]", v);
+    }
+    #ifdef __linux__
+    LOG("stack at %s (tid %lu, sp %p, %d words):%s", what, (unsigned long)pthread_self(), (void *)sp, lim, buf);
+#else
+    LOG("stack at %s (sp %p):%s", what, (void *)sp, buf);
+#endif
+}
 static HRESULT WINAPI dds_Flip(THIS_S, ddsurf_t *target, DWORD flags) { API_NOTE("dds_Flip");
+
     ddraw_run_deferred();
     (void)target;
     TRACE("Flip(%p, flags=%x)", (void *)This, flags);

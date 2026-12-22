@@ -53,6 +53,8 @@ typedef struct dsbuf {
     LONG vol, pan; DWORD freq;
     float gl, gr;                        /* gains from vol/pan */
     struct ds3dbuf *b3d;                 /* IDirectSound3DBuffer, when asked for */
+    int dup;
+    int idx;                             /* creation order (sound bank slot), duplicates keep it */
 } dsbuf_t;
 typedef struct ds3dbuf {
     void **vtbl; dsbuf_t *owner; LONG refs;   /* own count: the buffer lives until both are released */
@@ -155,6 +157,29 @@ static void *mixer_thread(void *arg) {
             memset(acc, 0, sizeof(float) * 2 * n);
             pthread_mutex_lock(&g_mx);
             mix(acc, n);
+            { extern void gp3sfx_mix(float *, uint32_t, int); extern void gp3sfx_mix_n(float *, uint32_t, int, int);
+              static int s51 = -1; if (s51 < 0) s51 = getenv("GP3_SFX_51") != NULL;
+              if (!s51) gp3sfx_mix(acc, n, g_out_rate);
+              else {   /* testing the 5.1 layer: fold it to stereo here, log front and rear energy */
+                  static float a6[6 * 1024]; static double ef, er; static uint32_t cnt;
+                  memset(a6, 0, sizeof(float) * 6 * n); gp3sfx_mix_n(a6, n, g_out_rate, 6);
+                  for (uint32_t i = 0; i < n; i++) { float *q = a6 + 6 * i; acc[2 * i] += q[0] + 0.7f * q[4]; acc[2 * i + 1] += q[1] + 0.7f * q[5];
+                      ef += q[0] * q[0] + q[1] * q[1]; er += q[4] * q[4] + q[5] * q[5]; }
+                  if ((cnt += n) >= (uint32_t)g_out_rate * 2) { LOG("sfx 5.1: front %.5f rear %.5f", ef / cnt, er / cnt); ef = er = 0; cnt = 0; } } }
+            { static int st = -1; static struct timespec lt; if (st < 0) st = getenv("GP3_DS_STATS") != NULL;
+              if (st) { struct timespec nw; clock_gettime(CLOCK_MONOTONIC, &nw); if (nw.tv_sec - lt.tv_sec >= 2) { lt = nw;
+                char line[2048]; int k = 0, np = 0, nb = 0;
+                for (dsbuf_t *b = g_bufs; b; b = b->next) { nb++; if (!b->playing || b->primary) continue; np++;
+                    if (k < 1900) k += snprintf(line + k, sizeof line - k, " [%u fr %uHz v%d p%d%s d%p]", b->nframes, b->freq ? b->freq : b->fmt.rate, (int)b->vol, (int)b->pan, b->looping ? " L" : "", (void *)b->data->p); }
+                LOG("dsound stats: %d buffers, %d playing:%s", nb, np, line); } } }
+            { static int st2 = -1; static struct timespec lt2; if (st2 < 0) st2 = getenv("GP3_DS_PLAYS") != NULL;
+              if (st2) { struct timespec nw; clock_gettime(CLOCK_MONOTONIC, &nw); if (nw.tv_sec != lt2.tv_sec) { lt2 = nw;
+                uint32_t car = *(volatile uint32_t *)0xb9fc64; char line[1024]; int k = 0;
+                for (dsbuf_t *b = g_bufs; b; b = b->next) if (b->playing && !b->primary && k < 900) k += snprintf(line + k, sizeof line - k, " s%d:%uHz/v%d", b->idx, (unsigned)(b->freq ? b->freq : b->fmt.rate), (int)b->vol);
+                { static int px, pz; int x = *(volatile int *)(0xb96970 + 3 * 0x3a4) >> 5, z = *(volatile int *)(0xb96970 + 3 * 0x3a4 + 4) >> 5;
+                  LOG("unit: car3 x %d z %d moved %.0f spd %u cam %d %d %d flags0/1/6/32/33/34/35 %02x %02x %02x %02x %02x %02x %02x pause %02x", x, z, sqrt((double)(x - px) * (x - px) + (double)(z - pz) * (z - pz)), *(volatile uint16_t *)(0xb96970 + 3 * 0x3a4 + 0x9a), *(volatile int *)0xb240e8, *(volatile int *)0xb240ec, *(volatile int *)0xb240f0,
+                      *(volatile uint8_t *)0x5819e0, *(volatile uint8_t *)0x5819e1, *(volatile uint8_t *)0x5819e6, *(volatile uint8_t *)(0x5819e0 + 32), *(volatile uint8_t *)(0x5819e0 + 33), *(volatile uint8_t *)(0x5819e0 + 34), *(volatile uint8_t *)(0x5819e0 + 35), *(volatile uint8_t *)0x55927a); px = x; pz = z; }
+                if (car) LOG("engine: rpm %d thr %d speed %u k %d %d %d mode %02x near %08x |%s", *(volatile int16_t *)(car + 0x62), *(volatile int16_t *)(car + 0xee), *(volatile uint16_t *)(car + 0x9a), *(volatile int *)0x53d710, *(volatile int *)0x53d714, *(volatile int *)0x53d718, *(volatile uint8_t *)0xb93f18, *(volatile uint32_t *)0x581a4d, line); } } }
             pthread_mutex_unlock(&g_mx);
             static FILE *rec; static int rec_init;   /* analysis: GP3_WAV=file records the mix (raw s16 stereo) */
             if (!rec_init) { rec_init = 1; const char *w = getenv("GP3_WAV"); if (w) rec = fopen(w, "wb"); }
@@ -181,6 +206,12 @@ static void start_mixer(void) {
 static const uint8_t IID_DS3DLISTENER[16] = { 0x84, 0xfa, 0x9a, 0x27, 0x81, 0x49, 0xce, 0x11, 0xa5, 0x21, 0x00, 0x20, 0xaf, 0x0b, 0xe5, 0x60 };
 static const uint8_t IID_DSBUFFER[16]     = { 0x85, 0xfa, 0x9a, 0x27, 0x81, 0x49, 0xce, 0x11, 0xa5, 0x21, 0x00, 0x20, 0xaf, 0x0b, 0xe5, 0x60 };
 static const uint8_t IID_DS3DBUFFER[16]   = { 0x86, 0xfa, 0x9a, 0x27, 0x81, 0x49, 0xce, 0x11, 0xa5, 0x21, 0x00, 0x20, 0xaf, 0x0b, 0xe5, 0x60 };
+
+extern volatile int g_sm_in_extra;
+static void sm_probe(const char *what) {
+    static int n; if (!g_sm_in_extra || n >= 60) return; n++;
+    LOG("sound call during an extra picture: %s from %p %p", what, __builtin_return_address(0), (void *)0);
+}
 static HRESULT WINAPI b_QueryInterface(dsbuf_t *b, const uint8_t *iid, void **out) {
     static const uint8_t iid_unk[16] = { 0, 0, 0, 0, 0, 0, 0, 0, 0xc0, 0, 0, 0, 0, 0, 0, 0x46 };
     if (!memcmp(iid, IID_DSBUFFER, 16) || !memcmp(iid, iid_unk, 16)) { b->refs++; *out = b; return DS_OK; }
@@ -248,7 +279,7 @@ static HRESULT WINAPI b_GetStatus(dsbuf_t *b, DWORD *s) {
     return DS_OK;
 }
 static HRESULT WINAPI b_Initialize(dsbuf_t *b, void *ds, const dsbdesc_t *d) { (void)b; (void)ds; (void)d; return 0x88780082; /* DSERR_ALREADYINITIALIZED */ }
-static HRESULT WINAPI b_Lock(dsbuf_t *b, DWORD off, DWORD bytes, void **p1, DWORD *n1, void **p2, DWORD *n2, DWORD flags) {
+static HRESULT WINAPI b_Lock(dsbuf_t *b, DWORD off, DWORD bytes, void **p1, DWORD *n1, void **p2, DWORD *n2, DWORD flags) { sm_probe("b_Lock");
     if (b->primary || !b->data) return DSERR_INVALIDPARAM;
     uint32_t n = b->data->n;
     if (flags & DSBLOCK_FROMWRITECURSOR) { DWORD w; b_GetCurrentPosition(b, NULL, &w); off = w; }
@@ -259,13 +290,15 @@ static HRESULT WINAPI b_Lock(dsbuf_t *b, DWORD off, DWORD bytes, void **p1, DWOR
     else { *n1 = n - off; if (p2) { *p2 = b->data->p; if (n2) *n2 = bytes - (n - off); } else if (n2) *n2 = 0; }
     return DS_OK;
 }
-static HRESULT WINAPI b_Play(dsbuf_t *b, DWORD r1, DWORD prio, DWORD flags) {
+static HRESULT WINAPI b_Play(dsbuf_t *b, DWORD r1, DWORD prio, DWORD flags) { sm_probe("b_Play");
     (void)r1; (void)prio;
     if (b->primary) return DS_OK;
+    { static int pt = -1; if (pt < 0) pt = getenv("GP3_DS_PLAYS") != NULL;
+      if (pt && !(b->playing && b->looping && (flags & DSBPLAY_LOOPING))) LOG("dsound play: slot %d %s caller %p vol %d pan %d freq %u%s", b->idx, b->dup ? "(copy)" : "", __builtin_return_address(0), (int)b->vol, (int)b->pan, (unsigned)(b->freq ? b->freq : b->fmt.rate), (flags & DSBPLAY_LOOPING) ? " loop" : ""); }
     pthread_mutex_lock(&g_mx); b->playing = 1; b->looping = (flags & DSBPLAY_LOOPING) != 0; pthread_mutex_unlock(&g_mx);
     return DS_OK;
 }
-static HRESULT WINAPI b_SetCurrentPosition(dsbuf_t *b, DWORD pos) {
+static HRESULT WINAPI b_SetCurrentPosition(dsbuf_t *b, DWORD pos) { sm_probe("b_SetCurrentPosition");
     if (b->primary || !b->fsize || !b->data) return DS_OK;
     pthread_mutex_lock(&g_mx); b->pos = (uint64_t)((pos % (b->data->n ? b->data->n : 1)) / b->fsize) << 32; pthread_mutex_unlock(&g_mx);
     return DS_OK;
@@ -276,20 +309,20 @@ static HRESULT WINAPI b_SetFormat(dsbuf_t *b, const wfx_t *w) {
     LOG("dsound: primary format %u Hz %u-bit %u ch", w->rate, w->bits, w->channels);
     return DS_OK;
 }
-static HRESULT WINAPI b_SetVolume(dsbuf_t *b, LONG v) {
+static HRESULT WINAPI b_SetVolume(dsbuf_t *b, LONG v) { sm_probe("b_SetVolume");
     if (v > 0 || v < -10000) return DSERR_INVALIDPARAM;
     pthread_mutex_lock(&g_mx); b->vol = v; update_gain(b); pthread_mutex_unlock(&g_mx); return DS_OK;
 }
-static HRESULT WINAPI b_SetPan(dsbuf_t *b, LONG v) {
+static HRESULT WINAPI b_SetPan(dsbuf_t *b, LONG v) { sm_probe("b_SetPan");
     if (v > 10000 || v < -10000) return DSERR_INVALIDPARAM;
     pthread_mutex_lock(&g_mx); b->pan = v; update_gain(b); pthread_mutex_unlock(&g_mx); return DS_OK;
 }
-static HRESULT WINAPI b_SetFrequency(dsbuf_t *b, DWORD f) {
+static HRESULT WINAPI b_SetFrequency(dsbuf_t *b, DWORD f) { sm_probe("b_SetFrequency");
     if (b->primary) return DSERR_CONTROLUNAVAIL;
     if (f && (f < 100 || f > 200000)) return DSERR_INVALIDPARAM;
     pthread_mutex_lock(&g_mx); b->freq = f; pthread_mutex_unlock(&g_mx); return DS_OK;
 }
-static HRESULT WINAPI b_Stop(dsbuf_t *b) { pthread_mutex_lock(&g_mx); b->playing = 0; pthread_mutex_unlock(&g_mx); return DS_OK; }
+static HRESULT WINAPI b_Stop(dsbuf_t *b) { sm_probe("b_Stop"); pthread_mutex_lock(&g_mx); b->playing = 0; pthread_mutex_unlock(&g_mx); return DS_OK; }
 static HRESULT WINAPI b_Unlock(dsbuf_t *b, void *p1, DWORD n1, void *p2, DWORD n2) { (void)b; (void)p1; (void)n1; (void)p2; (void)n2; return DS_OK; }
 static HRESULT WINAPI b_Restore(dsbuf_t *b) { (void)b; return DS_OK; }
 
@@ -322,7 +355,7 @@ static HRESULT WINAPI d3b_GetMinDistance(ds3dbuf_t *d, float *v) { if (v) *v = d
 static HRESULT WINAPI d3b_GetMode(ds3dbuf_t *d, DWORD *v) { if (v) *v = d->mode; return DS_OK; }
 static HRESULT WINAPI d3b_GetPosition(ds3dbuf_t *d, float *v) { if (v) memcpy(v, d->pos, 12); return DS_OK; }
 static HRESULT WINAPI d3b_GetVelocity(ds3dbuf_t *d, float *v) { if (v) memcpy(v, d->vel, 12); return DS_OK; }
-static HRESULT WINAPI d3b_SetAllParameters(ds3dbuf_t *d, const ds3dbuffer_params_t *p, DWORD a) {
+static HRESULT WINAPI d3b_SetAllParameters(ds3dbuf_t *d, const ds3dbuffer_params_t *p, DWORD a) { sm_probe("d3b_SetAllParameters");
     (void)a; if (!p) return DSERR_INVALIDPARAM;
     D3T("ds3d: buf %p all: pos %.2f %.2f %.2f min %.2f max %.2f mode %u", (void *)d, p->pos[0], p->pos[1], p->pos[2], p->mind, p->maxd, p->mode);
     LK; memcpy(d->pos, p->pos, 12); memcpy(d->vel, p->vel, 12); d->cin = p->cin; d->cout = p->cout; memcpy(d->cone, p->cone, 12);
@@ -334,8 +367,8 @@ static HRESULT WINAPI d3b_SetConeOutsideVolume(ds3dbuf_t *d, LONG v, DWORD a) { 
 static HRESULT WINAPI d3b_SetMaxDistance(ds3dbuf_t *d, float v, DWORD a) { (void)a; d->maxd = v; return DS_OK; }
 static HRESULT WINAPI d3b_SetMinDistance(ds3dbuf_t *d, float v, DWORD a) { (void)a; d->mind = v; return DS_OK; }
 static HRESULT WINAPI d3b_SetMode(ds3dbuf_t *d, DWORD v, DWORD a) { (void)a; if (v > 2) return DSERR_INVALIDPARAM; d->mode = v; return DS_OK; }
-static HRESULT WINAPI d3b_SetPosition(ds3dbuf_t *d, float x, float y, float z, DWORD a) { (void)a; D3T("ds3d: buf %p pos %.2f %.2f %.2f mode %u min %.2f max %.2f", (void *)d, x, y, z, d->mode, d->mind, d->maxd); LK; d->pos[0] = x; d->pos[1] = y; d->pos[2] = z; UL; return DS_OK; }
-static HRESULT WINAPI d3b_SetVelocity(ds3dbuf_t *d, float x, float y, float z, DWORD a) { (void)a; d->vel[0] = x; d->vel[1] = y; d->vel[2] = z; return DS_OK; }
+static HRESULT WINAPI d3b_SetPosition(ds3dbuf_t *d, float x, float y, float z, DWORD a) { sm_probe("d3b_SetPosition"); (void)a; D3T("ds3d: buf %p pos %.2f %.2f %.2f mode %u min %.2f max %.2f", (void *)d, x, y, z, d->mode, d->mind, d->maxd); LK; d->pos[0] = x; d->pos[1] = y; d->pos[2] = z; UL; return DS_OK; }
+static HRESULT WINAPI d3b_SetVelocity(ds3dbuf_t *d, float x, float y, float z, DWORD a) { sm_probe("d3b_SetVelocity"); (void)a; d->vel[0] = x; d->vel[1] = y; d->vel[2] = z; return DS_OK; }
 
 /* IDirectSound3DListener (one, on the primary buffer) */
 static HRESULT WINAPI lis_QueryInterface(ds3dlis_t *l, const uint8_t *iid, void **out) {
@@ -402,6 +435,7 @@ static HRESULT WINAPI ds_CreateSoundBuffer(ds_t *d, const dsbdesc_t *desc, dsbuf
         return DSERR_INVALIDPARAM;
     }
     dsbuf_t *b = new_buf();
+    { static int nidx; b->idx = nidx++; }
     b->flags = desc->flags; b->fmt = *w; b->fmt.cb = 0;
     b->fsize = (uint32_t)w->channels * (w->bits / 8);
     b->data = calloc(1, sizeof *b->data); b->data->n = desc->bytes; b->data->refs = 1;
@@ -429,7 +463,7 @@ static HRESULT WINAPI ds_DuplicateSoundBuffer(ds_t *d, dsbuf_t *src, dsbuf_t **o
     if (!src || !out || src->primary || !src->data) return DSERR_INVALIDPARAM;
     dsbuf_t *b = new_buf();
     b->flags = src->flags; b->fmt = src->fmt; b->fsize = src->fsize; b->nframes = src->nframes;
-    b->data = src->data; b->data->refs++;
+    b->data = src->data; b->data->refs++; b->idx = src->idx; b->dup = 1;
     b->vol = src->vol; b->pan = src->pan; b->freq = src->freq; update_gain(b);
     pthread_mutex_lock(&g_mx); b->next = g_bufs; g_bufs = b; pthread_mutex_unlock(&g_mx);
     *out = b;

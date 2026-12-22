@@ -58,7 +58,7 @@ Os recursos foram identificados no código e nos materiais do pacote. Desempenho
 
 No Linux: extraia o pacote na pasta do jogo e rode `./instalar-atalho.sh`, ou abra o `GPxPatch`. O passo a passo está no [LEIAME do Linux](linux/LEIAME.txt) e a compilação no [LINUX-BUILD.txt](LINUX-BUILD.txt).
 
-O configurador `GP3RT-Configurador.html`, incluído no download, é opcional: clique em "Abrir a pasta do jogo" e ele lê o `gp3rt.ini` e o `gp3rt.log` sozinho. No Chrome e no Edge salva direto na pasta; em outros navegadores baixa o INI para você copiar.
+O configurador `GP3RT-config.html`, incluído no download, é opcional: clique em "Abrir a pasta do jogo" e ele lê o `gp3rt.ini` e o `gp3rt.log` sozinho. No Chrome e no Edge salva direto na pasta; em outros navegadores baixa o INI para você copiar.
 
 ## O que é preservado
 
@@ -140,7 +140,7 @@ These features were identified in the code and package documentation. Performanc
 
 On Linux: extract the package into the game folder and run `./instalar-atalho.sh`, or open `GPxPatch`. Step by step in the [Linux README](linux/README.txt); building in [LINUX-BUILD.txt](LINUX-BUILD.txt).
 
-The optional `GP3RT-Configurador.html` configuration tool is included in the download. If your browser downloads a new INI file, copy it into the game folder, replacing the previous one.
+The optional `GP3RT-config.html` configuration tool is included in the download. If your browser downloads a new INI file, copy it into the game folder, replacing the previous one.
 
 ## What remains unchanged
 

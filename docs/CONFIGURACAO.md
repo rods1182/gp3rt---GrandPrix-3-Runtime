@@ -12,6 +12,7 @@ Valores abaixo copiados do INI fornecido. São os valores **distribuídos**, nã
 | `gpu` | `auto` | `auto`, `dedicated`, `integrated` ou `system`; confirme a GPU no log. |
 | `internal_scale` | `auto` | `auto` (4× dedicada / 2× integrada) ou 1–4; reduza se pesar. |
 | `force_filtering` | `1` | 1 força filtragem bilinear. |
+| `npot_textures` | `1` | 1 cria cada textura no tamanho exato da imagem do JAM, como numa placa moderna. Corrige o chão preto no pit lane de pacotes de pistas com texturas fora do padrão (ex.: 256x130 no Universe). Carros e cockpit continuam desenhados como com as páginas em potência de 2. |
 | `anisotropy` | `auto` | `auto`, 0, 2, 4, 8 ou 16; depende da GPU. |
 | `vsync` | `1` | 1 sincroniza apresentação com o monitor. |
 | `aspect` | `keep` | `keep` preserva proporção; `stretch` estica. |

@@ -1,4 +1,5 @@
 /* KERNEL32 implementation for Grand Prix 3 (and binkw32.dll). */
+#include "gamepatch.h"
 #include "rt.h"
 #include <unistd.h>
 #include <fcntl.h>
@@ -499,8 +500,15 @@ static BOOL WINAPI CloseHandle_(HANDLE h) {
 
 /* ------------------------------------------------------------------ */
 /* files                                                                */
-typedef struct { int fd; int is_std; char path[1024]; } file_t;
-static void file_close(hobj_t *o) { file_t *f = o->p; if (!f->is_std) close(f->fd); free(f); }
+typedef struct { int fd; int is_std; int sv_st, sv_nw, sv_nr; char path[1024]; } file_t;
+/* saved games (wet track kept, gamepatch.c): BE A1 3D 85, type & 0x3f == 5 */
+static int sv_is_save(const void *b, size_t n) { const uint8_t *p = b; return n >= 8 && p[0] == 0xbe && p[1] == 0xa1 && p[2] == 0x3d && p[3] == 0x85 && (p[4] & 0x3f) == 5; }
+static void file_close(hobj_t *o) {
+    file_t *f = o->p; if (!f->is_std) close(f->fd);
+    if (f->sv_st & 1) gp3_wet_saved(f->path);
+    if (f->sv_st & 4) gp3_wet_loaded(f->path);
+    free(f);
+}
 
 static HANDLE std_handles[3];
 static HANDLE WINAPI GetStdHandle_(DWORD n) {
@@ -545,6 +553,7 @@ static HANDLE WINAPI CreateFileA_(const char *name, DWORD acc, DWORD share, void
     (void)share; (void)sa; (void)attrs; (void)tmpl;
     char hp[1024];
     int exists = win_host_path(name, hp, sizeof hp);
+    { const char *t = getenv("GP3_FILE_TRACE"); if (t && strcasestr(name, t)) LOG("FILE open %s (caller %p)", name, __builtin_return_address(0)); }
     int fl = 0;
     if ((acc & 0x40000000) && (acc & 0x80000000)) fl = O_RDWR;
     else if (acc & 0x40000000) fl = O_WRONLY;
@@ -593,6 +602,12 @@ static void watch_read(file_t *f, void *buf, off_t pos, size_t got) {
     g_acc_len = l; g_acc_base = pg; mprotect(pg, l, PROT_NONE);
     pthread_t th; pthread_create(&th, NULL, watch_off, (void *)(intptr_t)sec);
 }
+static void file_trace(const char *op, file_t *f, const void *buf, size_t n, off_t pos) {
+    const char *t = getenv("GP3_FILE_TRACE"); if (!t || !strcasestr(f->path, t)) return;
+    uint32_t *sp = (uint32_t *)__builtin_frame_address(0); char w[400]; int k = 0;
+    for (int i = 0; i < 400 && k < 360; i++) { uint32_t v = sp[i]; if (v > 0x401000 && v < 0x54e000) k += snprintf(w + k, sizeof w - k, " %x", v); }
+    LOG("FILE %s %s pos %lx n %zu buf %p stack%s", op, f->path, (long)pos, n, buf, w);
+}
 static BOOL WINAPI ReadFile_(HANDLE h, void *buf, DWORD n, DWORD *nr, void *ov) {
     (void)ov;
     hobj_t *o = handle_get(h, H_FILE);
@@ -608,6 +623,8 @@ static BOOL WINAPI ReadFile_(HANDLE h, void *buf, DWORD n, DWORD *nr, void *ov) 
     }
     if (nr) *nr = (DWORD)got;
     watch_read(f, buf, pos0, got);
+    file_trace("read", f, buf, got, pos0);
+    if (!f->sv_nr++) { if (sv_is_save(buf, got)) f->sv_st |= 2; } else if ((f->sv_st & 2) && n >= 4096) f->sv_st |= 4;
     return TRUE;
 }
 static BOOL WINAPI WriteFile_(HANDLE h, const void *buf, DWORD n, DWORD *nw, void *ov) {
@@ -616,6 +633,8 @@ static BOOL WINAPI WriteFile_(HANDLE h, const void *buf, DWORD n, DWORD *nw, voi
     if (!o) { set_last_error(ERROR_INVALID_HANDLE); return FALSE; }
     file_t *f = o->p;
     if (f->is_std) { LOG("stdout: %.*s", (int)n, (const char *)buf); if (nw) *nw = n; return TRUE; }
+    file_trace("write", f, buf, n, lseek(f->fd, 0, SEEK_CUR));
+    if (!f->sv_nw++ && sv_is_save(buf, n)) f->sv_st |= 1;
     size_t put = 0;
     while (put < n) {
         ssize_t r = write(f->fd, (const char *)buf + put, n - put);
@@ -639,6 +658,7 @@ static DWORD WINAPI GetFileSize_(HANDLE h, DWORD *hi) {
     hobj_t *o = handle_get(h, H_FILE);
     if (!o) return 0xffffffffu;
     struct stat st; fstat(((file_t *)o->p)->fd, &st);
+    { const char *t = getenv("GP3_FILE_TRACE"); if (t && strcasestr(((file_t *)o->p)->path, t)) LOG("FILE size %s = %ld (caller %p)", ((file_t *)o->p)->path, (long)st.st_size, __builtin_return_address(0)); }
     if (hi) *hi = (DWORD)((uint64_t)st.st_size >> 32);
     return (DWORD)st.st_size;
 }
